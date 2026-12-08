@@ -219,6 +219,10 @@
             <p class="hint">E.g., <code>17-61</code> → <code>17--61</code></p>
           </div>
           <div class="opt">
+            <button class="conf-warning" id="month-warning" type="button" data-groups="month" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20z"/><path d="M12 10v5"/><path d="M12 18h.01"/></svg>
+              <span><span class="warning-text"></span> <span class="conf-warning-link">Show them</span></span>
+            </button>
             <label class="check"><input type="checkbox" data-field="month"><span id="month-label">Write months as numbers</span></label>
             <p class="hint" id="month-hint">E.g., <code>jul</code> → <code>7</code></p>
           </div>
@@ -243,9 +247,13 @@
             </div>
           </div>
           <p class="hint" id="titles-hint"></p>
-          <button class="conf-warning" id="conf-warning" type="button" hidden>
+          <div class="opt">
+            <label class="check"><input type="checkbox" data-setting="fields.stripBraces"><span>Remove the braces that exporters add</span></label>
+            <p class="hint">E.g., <code>{{Deep} {Learning}}</code> → <code>Deep Learning</code>, before the titles are protected as above. Braces of LaTeX stay, e.g., <code>{\"a}</code>.</p>
+          </div>
+          <button class="conf-warning" id="conf-warning" type="button" data-groups="abbr" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20z"/><path d="M12 10v5"/><path d="M12 18h.01"/></svg>
-            <span><span id="conf-warning-text"></span> <span class="conf-warning-link">Show them</span></span>
+            <span><span class="warning-text"></span> <span class="conf-warning-link">Show them</span></span>
           </button>
           <div class="option-row">
             <span class="option-label" id="conf-abbr-label">Conference abbreviations</span>
@@ -404,7 +412,7 @@
       <span class="meta" id="dup-counter"></span>
       <button class="btn ghost icon-btn" data-dialog-close aria-label="Close">×</button>
     </header>
-    <p class="hint">Both entries seem to be the same work. Choose the one to remove, or keep both.</p>
+    <p class="hint pair-only">Both entries seem to be the same work. Choose the one to remove, keep both, or merge them field by field.</p>
     <div class="dup-grid">
       <section class="dup-side" data-side="0">
         <header><span><strong class="dup-id"></strong> <span class="badge cited" hidden>cited</span></span><span class="dup-state"></span></header>
@@ -418,12 +426,19 @@
       </section>
     </div>
     <p class="hint dup-note" id="dup-note" hidden></p>
+    <div class="merge-view" id="merge-view">
+      <p class="hint">Click the values that the merged entry keeps. A value that both entries have is shown once. The merged entry has the chosen key, and the other entry is removed.</p>
+      <div class="merge-table" id="merge-table"></div>
+    </div>
     <footer class="dialog-foot">
-      <button class="btn" id="dup-prev">← Previous</button>
-      <button class="btn" id="dup-keep">Keep both</button>
-      <button class="btn" id="dup-next">Next →</button>
+      <button class="btn pair-only" id="dup-prev">← Previous</button>
+      <button class="btn pair-only" id="dup-keep">Keep both</button>
+      <button class="btn pair-only" id="dup-merge" title="Choose the fields of the kept entry from both entries">Merge fields…</button>
+      <button class="btn pair-only" id="dup-next">Next →</button>
+      <button class="btn merge-only" id="merge-back">← Back</button>
       <span class="spacer"></span>
-      <button class="btn primary" data-dialog-close>Done</button>
+      <button class="btn primary pair-only" data-dialog-close>Done</button>
+      <button class="btn primary merge-only" id="merge-apply">Merge</button>
     </footer>
   </dialog>
 
@@ -465,7 +480,7 @@
       <span class="spacer"></span>
       <button class="btn ghost icon-btn" data-dialog-close aria-label="Close">×</button>
     </header>
-    <p class="hint">Some conference papers have an abbreviation of their conference, e.g., <code>(NeurIPS)</code>, and some do not. Click a key to show its entry.</p>
+    <p class="hint" id="conf-hint"></p>
     <div class="conf-grid">
       <section class="conf-side">
         <h3 id="conf-with-title"></h3>

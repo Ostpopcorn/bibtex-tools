@@ -12,8 +12,9 @@ from .core.arxiv import convert_arxiv_style
 from .core.cited import parse_bbl_keys
 from .core.fields import FIELD_CLEANERS
 from .core.titles import TITLE_KEEP
-from .core.venues import CONF_ABBR_KEEP, sort_by_conference_abbr
-from .pipeline import DUPLICATES_KEEP, Pipeline, PipelineOptions
+from .core.venues import (CONF_ABBR_KEEP, sort_by_conference_abbr,
+                          sort_by_month)
+from .pipeline import DUPLICATES_KEEP, MergeDecision, Pipeline, PipelineOptions
 from .util import (format_bib_entries, get_entry_spans, get_field_spans,
                    parse_abbr_string)
 
@@ -126,22 +127,35 @@ def _output_entry(out, original, located):
             "fields": {k: v["lines"] for k, v in fields.items()}}
 
 
+def _groups(entries, items):
+    """Entries of the output from items of (index, name of the conference,
+    ...), grouped by the name of the conference, which is the third value,
+    e.g., an abbreviation, if any."""
+    groups = {}
+    for _item in items:
+        _idx, _venue = _item[0], " ".join(_item[1].split())
+        _group = groups.setdefault(_venue, {
+            "venue": _venue, "abbr": _item[2] if len(_item) > 2 else None,
+            "entries": []})
+        _group["entries"].append({"id": entries[_idx].entry[KEY_ID],
+                                  "origin": _origin_str(entries[_idx].origin)})
+    return sorted(groups.values(), key=lambda _group: _group["venue"].lower())
+
 def _conference_groups(entries):
     """The conference papers and proceedings of the output, with and
     without an abbreviation of their conference, e.g., `(NeurIPS)`, each
     grouped by the name of the conference."""
     with_abbr, without_abbr = sort_by_conference_abbr(
         [_out.entry for _out in entries])
-    def _groups(items):
-        groups = {}
-        for _idx, _venue, _abbr in items:
-            _venue = " ".join(_venue.split())
-            _group = groups.setdefault(_venue, {"venue": _venue, "abbr": _abbr,
-                                                "entries": []})
-            _group["entries"].append({"id": entries[_idx].entry[KEY_ID],
-                                      "origin": _origin_str(entries[_idx].origin)})
-        return sorted(groups.values(), key=lambda _group: _group["venue"].lower())
-    return {"with": _groups(with_abbr), "without": _groups(without_abbr)}
+    return {"with": _groups(entries, with_abbr),
+            "without": _groups(entries, without_abbr)}
+
+def _month_groups(entries):
+    """The conference papers and proceedings of the output, with and
+    without a month, each grouped by the name of the conference."""
+    with_month, without_month = sort_by_month([_out.entry for _out in entries])
+    return {"with": _groups(entries, with_month),
+            "without": _groups(entries, without_month)}
 
 
 def run(request_json):
@@ -163,8 +177,15 @@ def _run(request):
         abbr = _parse_abbr(request["abbr"])
     decisions = {}
     for (_first, _second), _remove in opts.get("decisions", []):
-        decisions[(_origin(_first), _origin(_second))] = (
-            _origin(_remove) if _remove else None)
+        if isinstance(_remove, dict):
+            # Merge the pair field by field
+            _remove = MergeDecision(
+                remove=_origin(_remove["remove"]),
+                fields={_name: _origin(_from)
+                        for _name, _from in _remove["fields"].items()})
+        else:
+            _remove = _origin(_remove) if _remove else None
+        decisions[(_origin(_first), _origin(_second))] = _remove
     options = PipelineOptions(
         abbr=abbr, cited_keys=cited, bbl_backend=backend,
         output=opts.get("output"),
@@ -172,6 +193,7 @@ def _run(request):
         duplicates=opts.get("duplicates", DUPLICATES_KEEP),
         duplicate_decisions=decisions,
         clean_fields=tuple(opts.get("clean_fields", ())),
+        strip_title_braces=opts.get("strip_title_braces", False),
         titles=opts.get("titles", TITLE_KEEP),
         conference_abbr=opts.get("conference_abbr", CONF_ABBR_KEEP),
         arxiv=opts.get("arxiv", False),
@@ -225,6 +247,9 @@ def _run(request):
         "pair_entries": {_origin_str(k): format_bib_entries(
                              [result.originals[k]], order_entries_by=None)
                          for k in sorted(pair_origins)},
+        # The fields of the entries of pairs, to merge them field by field
+        "pair_fields": {_origin_str(k): result.originals[k]
+                        for k in sorted(pair_origins)},
         "cited": (None if cited is None else
                   {"count": len(cited), "backend": backend,
                    "kept": len(result.entries),
@@ -243,6 +268,7 @@ def _run(request):
             _name for _names in result.undefined_strings.values()
             for _name in _names)),
         "conference_abbrs": _conference_groups(result.entries),
+        "conference_months": _month_groups(result.entries),
         "messages": [[{10: "debug", 20: "info", 30: "warning"}.get(_level, "error"),
                       _msg] for _level, _msg in result.messages],
     }

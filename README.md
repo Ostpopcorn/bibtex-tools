@@ -30,9 +30,10 @@ all the work.  It was made by Ostpopcorn, and its code is in
   only the entries cited in your `.bbl` file, expand `@string` abbreviations,
   duplicate entries, cleaning of fields, titles, abbreviations of
   conferences, e.g., `(NeurIPS)`, ISO 4 journal names, unicode to LaTeX, arXiv
-  preprints, keys, and removing fields.  If some conference papers have an
-  abbreviation of their conference and some do not, a warning lists both.
-  Choose whether the
+  preprints, keys, and removing fields.  The braces that exporters add to
+  titles, e.g., `{{Deep} {Learning}}`, can be removed.  If some conference
+  papers have an abbreviation of their conference or a month and some do
+  not, a warning lists both.  Choose whether the
   output is for biblatex or BibTeX: in BibTeX mode, the settings that BibTeX
   styles cannot use are off, and a `.bbl` file sets the mode.  Fields can be
   converted to the names of biblatex or BibTeX, e.g., `journaltitle` and
@@ -52,8 +53,8 @@ all the work.  It was made by Ostpopcorn, and its code is in
   accents.  With the spyglass button, only the entries that match are
   shown, or all entries with the matches marked.  Enter shows the next match
   on both sides.
-* Choose which entry of each pair of duplicate entries to remove, with the
-  number of decided pairs.
+* Choose which entry of each pair of duplicate entries to remove, or merge
+  them field by field, with the number of decided pairs.
 
 The web app runs `bibtextools` in your browser with
 [Pyodide](https://pyodide.org), so your files never leave your computer.  Only

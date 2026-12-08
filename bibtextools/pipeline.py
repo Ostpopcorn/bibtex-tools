@@ -25,11 +25,11 @@ from typing import Callable, Optional
 
 from bibtexparser.bibdatabase import BibDatabase
 
-from .const import KEY_ENTRYTYPE, KEY_ID
+from .const import KEY_ENTRYTYPE, KEY_ID, KEY_IDS
 from .core.arxiv import add_arxiv_category, convert_arxiv_style, get_arxiv_category
 from .core.cited import add_referenced_ids, resolve_cited_duplicates
 from .core.duplicates import (get_duplicate_index_pairs,
-                              get_duplicate_index_pairs_of,
+                              get_duplicate_index_pairs_of, merge_entries,
                               remove_shorter_duplicate)
 from .core.fields import (BIBTEX_FIELD_CLEANERS, FIELD_CLEANERS, clean_fields,
                           remove_fields)
@@ -37,7 +37,8 @@ from .core.formats import to_biblatex, to_bibtex
 from .core.journals import abbreviate_journalname
 from .core.keys import generate_key_in_entry, rename_duplicate_keys
 from .core.latex import replace_unicode_in_entry
-from .core.titles import TITLE_KEEP, protect_title_in_entry
+from .core.titles import (TITLE_KEEP, protect_title_in_entry,
+                          strip_title_braces_in_entry)
 from .core.venues import (CONF_ABBR_KEEP, CONF_ABBR_MODES, CONF_ABBR_REMOVE,
                           remove_conference_abbr)
 from .util import format_bib_entries, read_bib_string
@@ -50,6 +51,18 @@ OUTPUTS = (OUTPUT_BIBLATEX, OUTPUT_BIBTEX)
 DUPLICATES_KEEP = "keep"
 DUPLICATES_REMOVE_SHORTER = "remove-shorter"
 DUPLICATES_CHOOSE = "choose"
+
+
+@dataclass
+class MergeDecision:
+    """A decision for a pair of duplicate entries: one entry is removed, and
+    the kept entry takes its fields from both, e.g., the title of one and the
+    DOI of the other."""
+    #: The origin of the entry to remove. The kept entry keeps its key.
+    remove: tuple
+    #: Field -> origin of the entry it is taken from, which can include the
+    #: entry type `ENTRYTYPE`. Other fields are left out.
+    fields: dict
 
 
 @dataclass
@@ -69,11 +82,15 @@ class PipelineOptions:
     #: `DUPLICATES_CHOOSE`
     duplicates: str = DUPLICATES_KEEP
     #: For `DUPLICATES_CHOOSE`: pair of origins -> origin of the entry to
-    #: remove, or `None` to keep both. Pairs without a decision are kept.
+    #: remove, `None` to keep both, or a `MergeDecision`. Pairs without a
+    #: decision are kept.
     duplicate_decisions: dict = field(default_factory=dict)
     #: Fields that are cleaned with `core.fields.FIELD_CLEANERS`, or with
     #: `core.fields.BIBTEX_FIELD_CLEANERS` if the output is for BibTeX
     clean_fields: tuple = ()
+    #: Remove the braces that only protect the case of titles before they
+    #: are protected, e.g., `{{Title}}` from some exporters
+    strip_title_braces: bool = False
     #: How titles are protected, one of `core.titles.TITLE_MODES`
     titles: str = TITLE_KEEP
     #: What happens to the abbreviations of conferences, e.g., `(NeurIPS)`,
@@ -121,6 +138,8 @@ def entry_steps(options, generate_keys=None):
             cleaners=(BIBTEX_FIELD_CLEANERS
                       if options.output_format() == OUTPUT_BIBTEX
                       else FIELD_CLEANERS)))
+    if options.strip_title_braces:
+        steps.append(strip_title_braces_in_entry)
     if options.titles != TITLE_KEEP:
         steps.append(functools.partial(protect_title_in_entry,
                                        mode=options.titles))
@@ -300,6 +319,10 @@ class Pipeline:
         cited_origins = set()
         both_cited = []
 
+        # Index of the kept entry -> index of the removed entry and the
+        # fields of a merge, which is made once the other entry is removed
+        merges = {}
+
         def resolve(idx1, idx2):
             """The index of the duplicate entry to remove, or None."""
             pair = (origins[idx1], origins[idx2])
@@ -311,9 +334,27 @@ class Pipeline:
                 remove = options.duplicate_decisions[pair]
                 if remove is None:
                     return None
+                if isinstance(remove, MergeDecision):
+                    _remove = idx1 if remove.remove == pair[0] else idx2
+                    _keep = idx2 if _remove == idx1 else idx1
+                    merges[_keep] = (_remove, {
+                        _name: 0 if _origin == origins[_keep] else 1
+                        for _name, _origin in remove.fields.items()})
+                    return _remove
                 return idx1 if remove == pair[0] else idx2
             unresolved.append(pair)
             return None
+
+        def merged(keep, entry):
+            """The kept entry `entry` with the fields of a merge, if any."""
+            if keep not in merges:
+                return entry
+            _remove, _fields = merges[keep]
+            _merged = merge_entries(entry, entries[_remove], _fields)
+            # The other cited keys, which the kept entry takes over
+            if KEY_IDS in entry and KEY_IDS not in _merged:
+                _merged[KEY_IDS] = entry[KEY_IDS]
+            return _merged
 
         # The cited entries and the entries they refer to, which must stay
         needed = None
@@ -357,7 +398,9 @@ class Pipeline:
             both_cited = [(origins[_idx1], origins[_idx2])
                           for _idx1, _idx2 in cited.both_cited]
             kept = sorted(cited.kept)
-            entries = [cited.kept[_idx] for _idx in kept]
+            entries = [merged(_idx, cited.kept[_idx])
+                       if merges.get(_idx, (None,))[0] in cited.removed
+                       else cited.kept[_idx] for _idx in kept]
             origins = [origins[_idx] for _idx in kept]
         else:
             for _idx1, _idx2 in index_pairs:
@@ -367,8 +410,10 @@ class Pipeline:
                 if _remove is None:
                     continue
                 _keep = _idx2 if _remove == _idx1 else _idx1
-                removed[origins[_remove]] = "duplicate of {}".format(
+                removed[origins[_remove]] = "{} {}".format(
+                    "merged into" if _keep in merges else "duplicate of",
                     entries[_keep][KEY_ID])
+            entries = [merged(_idx, _entry) for _idx, _entry in enumerate(entries)]
             entries, origins = _drop(entries, origins, removed)
         if unresolved:
             messages.append((logging.INFO,

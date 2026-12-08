@@ -86,7 +86,7 @@ const DEFAULT_SETTINGS = {
   cited: { enabled: false },   // keep only the entries cited in the .bbl file
   strings: { enabled: false }, // expand the @string abbreviations
   duplicates: { mode: "choose" },
-  fields: { convert: false, clean: null, titles: "whole", conferenceAbbr: "keep", iso4: false, unicode: false },
+  fields: { convert: false, clean: null, stripBraces: false, titles: "whole", conferenceAbbr: "keep", iso4: false, unicode: false },
   arxiv: { style: "keep", lookup: false },
   keys: { rename: true, generate: false },
   remove: { fields: null },
@@ -219,6 +219,7 @@ function fromV2(stored) {
     fields: {
       convert: false,
       clean: !on ? [] : modern.fields === null ? null : fields.filter((f) => f !== "title"),
+      stripBraces: false,
       titles: !titles ? "keep" : modern.shield ? "whole" : "acronyms",
       conferenceAbbr: "keep",
       iso4: on && modern.iso4,
@@ -368,6 +369,7 @@ function buildRequest() {
     abbr: s.strings.enabled && state.abbr ? state.abbr.text : null,
     options: {
       clean_fields: cleanFields(s),
+      strip_title_braces: s.fields.stripBraces,
       titles: s.fields.titles,
       conference_abbr: s.fields.conferenceAbbr,
       iso4: s.fields.iso4,
@@ -453,7 +455,9 @@ function applySettingsToUI() {
   const hint = $("#arxiv-style-hint");
   hint.innerHTML = ARXIV_STYLE_HINTS[s.arxiv.style];
   hint.hidden = !hint.innerHTML;
-  $("#titles-hint").innerHTML = TITLE_HINTS[s.fields.titles];
+  $("#titles-hint").innerHTML = s.fields.titles === "keep" && s.fields.stripBraces
+    ? "Titles stay as they are in your files, without the braces that exporters add."
+    : TITLE_HINTS[s.fields.titles];
   $("#conf-abbr-hint").innerHTML = CONF_ABBR_HINTS[s.fields.conferenceAbbr];
   // New keys would break the citations of the .bbl file
   const filtering = s.cited.enabled && Boolean(state.bbl);
@@ -656,38 +660,68 @@ $("#remove-tags").addEventListener("click", (event) => {
 });
 $("#remove-reset").addEventListener("click", () => setRemoveFields(null));
 
-/* Abbreviations of conferences */
+/* Consistency of conference papers */
 
-// A warning above the switch when some conference papers of the output have
-// an abbreviation of their conference, e.g., (NeurIPS), and some do not. It
-// opens a list of both.
+// A warning when some conference papers of the output have something and
+// some do not: an abbreviation of their conference, e.g., (NeurIPS), above
+// its switch, or a month, above the month setting. It opens a list of both.
+const CONSISTENCY = {
+  abbr: {
+    groups: (r) => r.conference_abbrs,
+    title: "Conference abbreviations",
+    hint: "Some conference papers have an abbreviation of their conference, e.g., <code>(NeurIPS)</code>, and some do not. Click a key to show its entry.",
+    warning: (n, m, groups) => `${plural(n, "conference paper")} ${n === 1 ? "has" : "have"} an abbreviation, ` +
+      `e.g., (${groups.with[0].abbr}), and ${m} ${m === 1 ? "does" : "do"} not.`,
+    with: "With an abbreviation",
+  },
+  month: {
+    groups: (r) => r.conference_months,
+    title: "Months of conference papers",
+    hint: "Some conference papers have a month, and some do not. Click a key to show its entry.",
+    warning: (n, m) => `${plural(n, "conference paper")} ${n === 1 ? "has" : "have"} a month, and ${m} ${m === 1 ? "does" : "do"} not.`,
+    with: "With a month",
+  },
+};
 const confDialog = $("#conf-dialog");
+let confKind = "abbr"; // the kind of the open list
 
-function conferenceGroups() {
-  const groups = state.response?.conference_abbrs;
+// The papers with and without, if there are both
+function consistencyGroups(kind) {
+  const groups = state.response && CONSISTENCY[kind].groups(state.response);
   return groups && groups.with.length && groups.without.length ? groups : null;
 }
 
 const countEntries = (groups) => groups.reduce((sum, group) => sum + group.entries.length, 0);
 
 function renderConferences() {
-  const groups = conferenceGroups();
-  $("#conf-warning").hidden = !groups;
+  for (const [kind, info] of Object.entries(CONSISTENCY)) {
+    const groups = consistencyGroups(kind);
+    const warning = $(`[data-groups=${kind}]`);
+    warning.hidden = !groups;
+    if (groups) {
+      $(".warning-text", warning).textContent = info.warning(countEntries(groups.with), countEntries(groups.without), groups);
+    }
+  }
+  if (confDialog.open) renderConferenceList();
+}
+
+function renderConferenceList() {
+  const info = CONSISTENCY[confKind];
+  const groups = consistencyGroups(confKind);
   if (!groups) {
-    if (confDialog.open) confDialog.close();
+    confDialog.close();
     return;
   }
-  const withCount = countEntries(groups.with);
-  const withoutCount = countEntries(groups.without);
-  $("#conf-warning-text").textContent = `${plural(withCount, "conference paper")} ` +
-    `${withCount === 1 ? "has" : "have"} an abbreviation, e.g., (${groups.with[0].abbr}), and ${withoutCount} ` +
-    `${withoutCount === 1 ? "does" : "do"} not.`;
-  $("#conf-with-title").textContent = `With an abbreviation (${withCount})`;
-  $("#conf-without-title").textContent = `Without (${withoutCount})`;
+  $("#conf-title").textContent = info.title;
+  $("#conf-hint").innerHTML = info.hint;
+  $("#conf-with-title").textContent = `${info.with} (${countEntries(groups.with)})`;
+  $("#conf-without-title").textContent = `Without (${countEntries(groups.without)})`;
   for (const [id, list] of [["#conf-with", groups.with], ["#conf-without", groups.without]]) {
     $(id).replaceChildren(...list.map((group) => {
       const item = document.createElement("li");
-      const venue = Object.assign(document.createElement("p"), { className: "conf-venue", textContent: group.venue });
+      const venue = Object.assign(document.createElement("p"), {
+        className: "conf-venue", textContent: group.venue || "No name of the conference",
+      });
       const keys = Object.assign(document.createElement("p"), { className: "conf-keys" });
       keys.append(...group.entries.map((entry) => {
         const button = Object.assign(document.createElement("button"), {
@@ -702,7 +736,13 @@ function renderConferences() {
   }
 }
 
-$("#conf-warning").addEventListener("click", () => confDialog.showModal());
+for (const warning of $$("[data-groups]")) {
+  warning.addEventListener("click", () => {
+    confKind = warning.dataset.groups;
+    renderConferenceList();
+    confDialog.showModal();
+  });
+}
 confDialog.addEventListener("click", (event) => {
   const key = event.target.closest(".conf-key");
   if (key) {
@@ -1979,6 +2019,9 @@ function renderDuplicate() {
   const key = pair.join("|");
   const decided = state.decisions.has(key);
   const decision = state.decisions.get(key);
+  // A merge is a decision with the origin to remove and the merged fields
+  const merge = decision && typeof decision === "object" ? decision : null;
+  const removedOrigin = merge ? merge.remove : decision;
   const texts = pair.map((origin) => r.pair_entries[origin].split("\n").slice(0, -1));
   const lineSets = texts.map((lines) => new Set(lines.slice(1)));
   const undecided = r.unresolved_pairs.length;
@@ -1998,17 +2041,19 @@ function renderDuplicate() {
       lineHtml(n + 1, text, n > 0 && !otherLines.has(text) ? "only" : "")).join("");
     const reason = bothKept ? null : r.removed[origin];
     const out = r.entries.find((e) => e.origin === origin);
-    let text = decision === origin && !bothKept ? "will be removed"
+    const removing = removedOrigin === origin && !bothKept;
+    let text = removing ? (merge ? "will be merged into the other entry" : "will be removed")
       : reason === "not cited" ? "not cited — removed by the filter"
-      : reason && reason.startsWith("duplicate of") ? "removed with another pair"
+      : reason && /^(duplicate of|merged into)/.test(reason) ? "removed with another pair"
       : reason ? reason
-      : !decided ? "not decided — kept for now" : "kept";
+      : !decided ? "not decided — kept for now"
+      : merge && !bothKept ? "kept with the merged fields" : "kept";
     if (out && !reason && out.id !== out.original_id) text += ` as ${out.id}`;
     if (out && !reason && out.aliases.length) text += `, also as ${out.aliases.join(", ")}`;
-    side.classList.toggle("removed", Boolean(reason) || (decision === origin && !bothKept));
-    side.classList.toggle("kept", !reason && decided && (decision !== origin || bothKept));
+    side.classList.toggle("removed", Boolean(reason) || removing);
+    side.classList.toggle("kept", !reason && decided && !removing);
     $(".dup-state", side).textContent = text;
-    $("[data-remove]", side).disabled = decision === origin;
+    $("[data-remove]", side).disabled = !merge && removedOrigin === origin;
   });
   const note = $("#dup-note");
   const citedIds = ids.filter((id, i) => cited.has(pair[i]));
@@ -2020,6 +2065,7 @@ function renderDuplicate() {
     : `Your .bbl file cites ${citedIds[0]}. If you remove it, the other entry takes over this key.`;
   note.hidden = !note.textContent;
   $("#dup-keep").disabled = decided && decision === null;
+  $("#dup-merge").textContent = merge ? "Change merge…" : "Merge fields…";
   $("#dup-prev").disabled = dupIndex === 0;
   $("#dup-next").disabled = dupIndex === pairs.length - 1;
 }
@@ -2039,6 +2085,7 @@ dialog.addEventListener("click", (event) => {
   if (remove) decide(state.response.duplicate_pairs[dupIndex][Number(remove.dataset.remove)]);
 });
 dialog.addEventListener("keydown", (event) => {
+  if (dialog.classList.contains("merging")) return;
   if (event.key === "1" || event.key === "2") decide(state.response.duplicate_pairs[dupIndex][Number(event.key) - 1]);
   else if (event.key === "0" || event.key.toLowerCase() === "k") decide(null);
   else if (event.key === "ArrowLeft" && dupIndex > 0) { dupIndex -= 1; renderDuplicate(); }
@@ -2048,6 +2095,118 @@ $("#dup-keep").addEventListener("click", () => decide(null));
 $("#dup-prev").addEventListener("click", () => { dupIndex -= 1; renderDuplicate(); });
 $("#dup-next").addEventListener("click", () => { dupIndex += 1; renderDuplicate(); });
 $("#review").addEventListener("click", () => openDuplicates());
+
+/* Merging a pair of duplicates field by field. Each field takes the value
+   of one entry or is left out. The key and the entry type can't be left out,
+   and the entry with the chosen key is kept. */
+
+const REQUIRED_FIELDS = ["ID", "ENTRYTYPE"];
+const merging = { pair: null, rows: [], picks: {} };
+
+function sameValue(name, a, b) {
+  const normalize = (value) => {
+    const text = String(value).replace(/\s+/g, " ").trim();
+    return name === "ENTRYTYPE" ? text.toLowerCase() : text;
+  };
+  return normalize(a) === normalize(b);
+}
+
+function openMerge() {
+  const r = state.response;
+  const pair = r.duplicate_pairs[dupIndex];
+  const entries = pair.map((origin) => r.pair_fields[origin]);
+  const names = [...REQUIRED_FIELDS];
+  entries.forEach((entry) => Object.keys(entry).forEach((name) => {
+    if (!names.includes(name)) names.push(name);
+  }));
+  const decision = state.decisions.get(pair.join("|"));
+  const merge = decision && typeof decision === "object" ? decision : null;
+  const kept = merge ? 1 - pair.indexOf(merge.remove) : 0;
+  merging.pair = pair;
+  merging.rows = names.map((name) => {
+    const values = entries.map((entry) => entry[name]);
+    const has = values.map((value) => value !== undefined);
+    return {
+      name, values, has,
+      same: has[0] && has[1] && sameValue(name, values[0], values[1]),
+      required: REQUIRED_FIELDS.includes(name),
+    };
+  });
+  merging.picks = {};
+  for (const row of merging.rows) {
+    // By default, the fields of the kept entry and those only the other has
+    let pick = row.has[kept] ? kept : 1 - kept;
+    if (row.name === "ID") pick = kept;
+    else if (merge && !(row.name in merge.fields)) pick = row.required ? pick : null;
+    else if (merge) pick = pair.indexOf(merge.fields[row.name]);
+    merging.picks[row.name] = row.same && pick !== null ? 0 : pick;
+  }
+  renderMerge();
+  dialog.classList.add("merging");
+  $("#merge-table").scrollTop = 0;
+  $("#merge-apply").focus();
+}
+
+function closeMerge() {
+  dialog.classList.remove("merging");
+}
+
+function mergeCell(row, side) {
+  const value = String(row.values[side]);
+  return `<button type="button" class="merge-cell${row.same ? " both" : ""}" ` +
+    `data-field="${escapeHtml(row.name)}" data-from="${side}" aria-pressed="false" ` +
+    `title="${escapeHtml(value)}"><span class="merge-value">${escapeHtml(value)}</span></button>`;
+}
+
+function renderMerge() {
+  $("#merge-table").innerHTML = merging.rows.map((row) => {
+    const label = row.name === "ID" ? "key" : row.name === "ENTRYTYPE" ? "type" : row.name;
+    const cells = row.same ? mergeCell(row, 0) : [0, 1].map((side) =>
+      row.has[side] ? mergeCell(row, side) : '<span class="merge-empty">—</span>').join("");
+    return `<span class="merge-name">${escapeHtml(label)}</span>${cells}`;
+  }).join("");
+  updateMergeCells();
+}
+
+function updateMergeCells() {
+  $$(".merge-cell", $("#merge-table")).forEach((cell) => {
+    const pressed = merging.picks[cell.dataset.field] === Number(cell.dataset.from);
+    cell.setAttribute("aria-pressed", String(pressed));
+  });
+}
+
+$("#merge-table").addEventListener("click", (event) => {
+  const cell = event.target.closest(".merge-cell");
+  if (!cell) return;
+  const row = merging.rows.find((r) => r.name === cell.dataset.field);
+  const side = Number(cell.dataset.from);
+  // A required field picks a side; any other field is left out on a second click
+  merging.picks[row.name] = row.required || merging.picks[row.name] !== side ? side : null;
+  updateMergeCells();
+});
+$("#dup-merge").addEventListener("click", openMerge);
+$("#merge-back").addEventListener("click", () => {
+  closeMerge();
+  $("#dup-merge").focus();
+});
+$("#merge-apply").addEventListener("click", () => {
+  const { pair, rows, picks } = merging;
+  const kept = picks.ID;
+  const fields = {};
+  for (const row of rows) {
+    const pick = picks[row.name];
+    if (row.name !== "ID" && pick !== null) fields[row.name] = pair[row.same ? kept : pick];
+  }
+  closeMerge();
+  decide({ remove: pair[1 - kept], fields });
+});
+// Escape goes back from the merge to the pair, and closing ends the merge
+dialog.addEventListener("cancel", (event) => {
+  if (!dialog.classList.contains("merging")) return;
+  event.preventDefault();
+  closeMerge();
+});
+dialog.addEventListener("close", closeMerge);
 
 /* arXiv */
 
@@ -2197,6 +2356,7 @@ const LINK_SETTINGS = {
   strings: "strings.enabled",
   duplicates: "duplicates.mode",
   cleanup: "fields.clean",
+  unbrace: "fields.stripBraces",
   titles: "fields.titles",
   conferences: "fields.conferenceAbbr",
   iso4: "fields.iso4",

@@ -161,6 +161,73 @@ def test_run_conference_abbrs():
     assert [e["changed"] for e in response["entries"]] == [["booktitle"], [],
                                                             [], []]
 
+_EVERYTHING = {"clean_fields": ["pages", "month", "eprint", "author"],
+               "titles": "acronyms", "iso4": True, "replace_unicode": True,
+               "convert_fields": True, "rename_duplicate_keys": True,
+               "conference_abbr": "remove", "arxiv_style": "eprint"}
+
+@pytest.mark.parametrize("bib_file", ["old.bib", "dirty.bib", "duplicates.bib",
+                                      "duplicate_content.bib", "arxiv.bib",
+                                      "unicode.bib", "cited_a.bib"])
+@pytest.mark.parametrize("options", [
+    {"clean_fields": ["pages", "month", "eprint", "author"], "titles": "whole"},
+    _EVERYTHING, dict(_EVERYTHING, output="bibtex", arxiv_style="journal")])
+def test_run_twice_changes_nothing(bib_file, options):
+    """The result of a file is the same if it is cleaned again, e.g., the
+    journal names that are abbreviated with ISO 4."""
+    once = _run({"sources": [_source(bib_file)], "options": options})["text"]
+    twice = _run({"sources": [{"name": bib_file, "text": once}],
+                  "options": options})["text"]
+    assert twice == once
+
+_PAIR = ("@inproceedings{a, author = {Li, Tian}, title = {Federated Optimization},"
+         " booktitle = {MLSys}, year = {2020}, pages = {429-450}, month = {3}}\n"
+         "@article{b, author = {Li, Tian}, title = {Federated optimization},"
+         " journal = {MLSys}, year = {2020}, doi = {10.1/x}, pages = {429--450}}\n")
+
+def test_run_merge_duplicates():
+    merge = {"remove": "0:1", "fields": {
+        "ENTRYTYPE": "0:0", "author": "0:0", "title": "0:1", "booktitle": "0:0",
+        "year": "0:0", "doi": "0:1", "pages": "0:1"}}
+    response = _run_text(_PAIR, {"duplicates": "choose",
+                                 "decisions": [[["0:0", "0:1"], merge]]})
+    assert response["removed"] == {"0:1": "merged into a"}
+    assert response["decided_pairs"] == [["0:0", "0:1"]]
+    out = response["entries"][0]
+    assert out["id"] == "a"
+    # the month is left out, and the DOI is taken from the other entry
+    assert out["added"] == ["doi"] and out["removed"] == ["month"]
+    assert "title = {Federated optimization}," in out["text"]
+    # the fields of both entries, to choose from
+    assert response["pair_fields"]["0:1"]["doi"] == "10.1/x"
+
+def test_run_merge_keeps_cited_key():
+    """With a .bbl file, the merged entry takes over the cited key of the
+    removed one, like when it is removed."""
+    merge = {"remove": "0:1", "fields": {"ENTRYTYPE": "0:0", "title": "0:0",
+                                          "doi": "0:1"}}
+    response = _run_text(_PAIR, {"duplicates": "choose", "output": "biblatex",
+                                 "decisions": [[["0:0", "0:1"], merge]]})
+    bbl = "\\entry{b}{article}{}\n\\endentry\n"
+    response = _run({"sources": [{"name": "t.bib", "text": _PAIR}], "bbl": bbl,
+                     "options": {"duplicates": "choose", "output": "biblatex",
+                                 "decisions": [[["0:0", "0:1"], merge]]}})
+    out = response["entries"][0]
+    assert out["id"] == "b" and "doi = {10.1/x}" in out["text"]
+
+def test_run_conference_months():
+    text = ("@inproceedings{a, booktitle = {Conf}, month = {7}}\n"
+            "@inproceedings{b, booktitle = {Conf}}\n"
+            "@article{c, journal = {J}}\n")
+    groups = _run_text(text)["conference_months"]
+    assert [g["venue"] for g in groups["with"]] == ["Conf"]
+    assert [e["id"] for e in groups["without"][0]["entries"]] == ["b"]
+
+def test_run_strip_title_braces():
+    text = "@article{a, title = {{{Deep} {Learning} for {MIMO}}}}\n"
+    out = _run_text(text, {"strip_title_braces": True, "titles": "acronyms"})
+    assert "title = {Deep Learning for {MIMO}}," in out["text"]
+
 def test_run_arxiv_style():
     request = {"sources": [_source("arxiv.bib")],
                "options": {"arxiv_style": "eprint", "arxiv": True}}

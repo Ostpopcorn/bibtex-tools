@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## Unreleased
 ### Added
+- Web app: _Remove the braces that exporters add_, under the titles, removes
+  the braces that only keep the case, e.g., `{{Deep} {Learning}}` becomes
+  `Deep Learning`, before the titles are protected as chosen. The braces of
+  LaTeX commands and math stay, e.g., `{\"a}`. In Python, use
+  `titles.strip_title_braces` or the option `strip_title_braces` of the
+  pipeline.
+- Web app: merge a pair of duplicate entries field by field. _Merge fields…_
+  in the dialog of duplicates lists the fields of both entries. Each field
+  takes the value of one entry or is left out, and a value that both entries
+  have is shown once. The entry with the chosen key is kept, and the other
+  one is removed. In Python, use `duplicates.merge_entries` or a
+  `MergeDecision` of the pipeline.
+- Web app: a warning when some conference papers have a month and some do
+  not, which lists both, like the one for the abbreviations of conferences.
+  In Python, use `venues.has_month` and `venues.sort_by_month`.
 - Web app: the bib files, the `.bbl` file, and the abbreviations are at the
   top of the panel on the left, which stands out from the settings below
   them, with Upload and Paste for each. Share settings is at the end of the
@@ -152,6 +167,21 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   functions by `remove_duplicates` and `interactive` (both default `False`).
 
 ### Fixed
+- Running the tools again on their own output no longer changes it:
+  - ISO 4 abbreviations (`modernize --iso4`) keep journal names that are
+    already abbreviated. Before, pyiso4 turned their dots into commas, e.g.,
+    `IEEE Trans. Inf. Theory` became `IEEE Trans, Inf, Theory`, and the
+    commas were dropped the next time. A name with a spaced dash is
+    abbreviated on both sides of the dash, e.g., `J. Phys. A - Math. Gen.`
+    instead of `J. Phys. A- Math. Gen.`.
+  - The values of fields are read without spaces and line breaks at their
+    ends, so a value that ends with a line break is not changed the second
+    time.
+  - Protecting the acronyms of titles no longer adds and removes the braces
+    around a title in turns, e.g., `{GANs}`, and keeps LaTeX commands, e.g.,
+    `{Erd\H{o}s}`, `\AA`, and `\L`, which it broke before.
+  - Names with hyphenated initials stay together, e.g., `J.-P.` instead of
+    `J. -P.`.
 - Protecting the acronyms of titles puts one pair of braces around
   acronyms with hyphens, e.g., `{A-BC}` and `{COVID-19}` instead of
   `{A}-{BC}` and `{COVID}-{19}`.

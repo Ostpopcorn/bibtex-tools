@@ -82,3 +82,17 @@ def test_field_spans_values():
                       "url": "Link = {http://a.org/?b=c}",
                       "title": 'title = "{Quoted} x = y"',
                       "abstract": "abstract = {Line\nx = 5}"}
+
+
+@pytest.mark.parametrize("name,expected", [
+    ("C.E. Shannon", "Shannon, C. E."),
+    ("C. E. Shannon", "Shannon, C. E."),
+    # hyphenated initials stay together
+    ("J.-P. Sartre", "Sartre, J.-P."),
+    ("Ludwig van Beethoven", "van Beethoven, Ludwig"),
+])
+def test_getnames(name, expected):
+    from bibtextools.util import getnames
+    assert getnames([name]) == [expected]
+    # cleaning the clean name again changes nothing
+    assert getnames([expected]) == [expected]

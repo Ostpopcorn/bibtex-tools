@@ -176,20 +176,29 @@ def test_journal_abbreviation(title, expected):
     abbr_title = entry['journal']
     assert abbr_title == expected
 
-# Not used due to bug in pyiso4:
-# https://github.com/pierre-24/pyiso4/issues/11
-#@pytest.mark.parametrize("title,expected",
-#                         [
-#("J. Polym. Sci. A", "J. Polym. Sci. A"),
-#("Proc. Inst. Mech. Eng. A", "Proc. Inst. Mech. Eng. A"),
-#("Nor. Mil. Tidsskr.", "Nor. Mil. Tidsskr."),
-#("IEEE Trans. on Wireless Communications", "IEEE Trans. Wirel. Commun."),
-#                          ])
-#def test_existing_journal_abbreviation(title, expected):
-#    entry = {"journal": title, KEY_ENTRYTYPE: "article"}
-#    entry = modernize_bib_file.abbreviate_journalname(entry)
-#    abbr_title = entry['journal']
-#    assert abbr_title == expected
+# Abbreviated words are kept, since pyiso4 would replace their dots by
+# commas: https://github.com/pierre-24/pyiso4/issues/11
+@pytest.mark.parametrize("title,expected",
+                         [
+("J. Polym. Sci. A", "J. Polym. Sci. A"),
+("Proc. Inst. Mech. Eng. A", "Proc. Inst. Mech. Eng. A"),
+("Nor. Mil. Tidsskr.", "Nor. Mil. Tidsskr."),
+("IEEE Trans. on Wireless Communications", "IEEE Trans. Wirel. Commun."),
+("Phys. Rev. Lett.", "Phys. Rev. Lett."),
+("Third j.", "Third j."),
+("Proc. of the IEEE", "Proc. IEEE"),
+# the parts between dashes are abbreviated on their own
+("ICC 2022 - IEEE International Conference on Communications",
+ "ICC 2022 - IEEE Int. Conf. Commun."),
+                          ])
+def test_existing_journal_abbreviation(title, expected):
+    entry = {"journal": title, KEY_ENTRYTYPE: "article"}
+    entry = modernize_bib_file.abbreviate_journalname(entry)
+    abbr_title = entry['journal']
+    assert abbr_title == expected
+    # abbreviating again changes nothing
+    again = modernize_bib_file.abbreviate_journalname(entry)
+    assert again['journal'] == expected
 
 def test_journal_abbreviation_non_utf8_default_encoding():
     """pyiso4 reads its data files with the default encoding, which is not

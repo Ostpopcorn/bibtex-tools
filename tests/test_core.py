@@ -1,15 +1,16 @@
 import pytest
 
-from bibtextools.core.duplicates import get_duplicate_index_pairs
+from bibtextools.core.duplicates import get_duplicate_index_pairs, merge_entries
 from bibtextools.core.fields import (BIBTEX_FIELD_CLEANERS, clean_fields,
                                      month_to_macro, remove_fields)
 from bibtextools.core.formats import to_biblatex, to_bibtex
 from bibtextools.core.keys import generate_key, rename_duplicate_keys
 from bibtextools.core.titles import (TITLE_ACRONYMS, TITLE_KEEP, TITLE_WHOLE,
                                      is_wrapped, protect_title,
-                                     protect_title_in_entry)
-from bibtextools.core.venues import (remove_conference_abbr,
-                                     sort_by_conference_abbr,
+                                     protect_title_in_entry,
+                                     strip_title_braces)
+from bibtextools.core.venues import (has_month, remove_conference_abbr,
+                                     sort_by_conference_abbr, sort_by_month,
                                      split_conference_abbr)
 from bibtextools.util import Macro, format_bib_entries, read_bib_string
 
@@ -42,9 +43,11 @@ def test_protect_title(title, keep, acronyms, whole):
     assert protect_title(title, TITLE_ACRONYMS) == acronyms
     assert protect_title(title, TITLE_WHOLE) == whole
 
-def test_protect_title_twice_is_the_same():
+@pytest.mark.parametrize("title", ["Acro IN mmWave Title", "GANs", "{GANs}",
+                                   "{A Title}", "The IEEE Standard"])
+def test_protect_title_twice_is_the_same(title):
     for _mode in (TITLE_ACRONYMS, TITLE_WHOLE):
-        once = protect_title("Acro IN mmWave Title", _mode)
+        once = protect_title(title, _mode)
         assert protect_title(once, _mode) == once
 
 def test_protect_title_unknown_mode():
@@ -114,6 +117,15 @@ def test_rename_duplicate_keys():
     entries, renamed = rename_duplicate_keys(entries)
     assert [k["ID"] for k in entries] == ["A", "A:b", "B", "A:c"]
     assert renamed == {"A": 3}
+
+def test_read_strips_values():
+    """Whitespace around a value, e.g., a line break before the closing
+    brace, is removed, so that a written file is read the same again."""
+    bib_str = "@misc{a, note = {Two\n  lines\n  }, title = { Title }}\n"
+    entry = read_bib_string(bib_str)[0].entries[0]
+    assert entry["note"] == "Two\nlines" and entry["title"] == "Title"
+    again = read_bib_string(format_bib_entries([entry]))[0].entries[0]
+    assert again == entry
 
 def test_read_keeps_undefined_strings():
     bib_str = ("@string{known = {Known Journal}}\n"
@@ -249,3 +261,58 @@ def test_sort_by_conference_abbr():
     assert sort_by_conference_abbr(entries) == (
         [(0, "Conf. (ABC)", "ABC"), (3, "Conference (ICML)", "ICML")],
         [(2, "Conf.", None), (4, "Workshop", None)])
+
+
+@pytest.mark.parametrize("title,stripped", [
+    # braces that exporters add
+    ("{{Deep Learning} for {MIMO}}", "Deep Learning for MIMO"),
+    ("{Deep Learning for MIMO}", "Deep Learning for MIMO"),
+    ("{Deep} {Learning}", "Deep Learning"),
+    # braces of LaTeX stay: special characters, commands, and math
+    (r"Caf{\'e} and {MIMO}", r"Caf{\'e} and MIMO"),
+    ('{\\"A}rger with \\emph{Emphasis}', '{\\"A}rger with \\emph{Emphasis}'),
+    ("$\\mathcal{O}(n)$ {Bounds}", "$\\mathcal{O}(n)$ Bounds"),
+    ("\\{Escaped\\}", "\\{Escaped\\}"),
+    ("Plain title", "Plain title"),
+])
+def test_strip_title_braces(title, stripped):
+    assert strip_title_braces(title) == stripped
+    assert strip_title_braces(stripped) == stripped
+
+def test_strip_then_protect_acronyms():
+    stripped = strip_title_braces("{{Deep} {Learning} for {MIMO}}")
+    assert protect_title(stripped, TITLE_ACRONYMS) == "Deep Learning for {MIMO}"
+
+def test_merge_entries():
+    first = {"ID": "a", "ENTRYTYPE": "article", "title": "T", "pages": "1-2",
+             "year": "2020"}
+    second = {"ID": "b", "ENTRYTYPE": "inproceedings", "title": "T2",
+              "doi": "10/x", "year": "2021"}
+    merged = merge_entries(first, second, {"ENTRYTYPE": 1, "title": 0,
+                                           "doi": 1, "year": 1})
+    # the key of the first entry, fields from both, and pages left out
+    assert merged == {"ID": "a", "ENTRYTYPE": "inproceedings", "title": "T",
+                      "doi": "10/x", "year": "2021"}
+
+def test_sort_by_month():
+    entries = [{"ENTRYTYPE": "inproceedings", "booktitle": "Conf", "month": "7"},
+               {"ENTRYTYPE": "inproceedings", "booktitle": "Conf"},
+               # only conference papers and proceedings
+               {"ENTRYTYPE": "article", "month": "1"},
+               # a date with a month is a month
+               {"ENTRYTYPE": "inproceedings", "date": "2020-07"},
+               {"ENTRYTYPE": "inproceedings", "date": "2020"}]
+    assert sort_by_month(entries) == ([(0, "Conf"), (3, "")],
+                                      [(1, "Conf"), (4, "")])
+    assert has_month({"month": "jul"}) and not has_month({"month": " "})
+
+@pytest.mark.parametrize("title,acronyms", [
+    (r"On Erd\H{o}s-type Results", r"On Erd\H{o}s-type Results"),
+    (r"{\AA}ngstr{\"o}m Units", r"{\AA}ngstr{\"o}m Units"),
+    (r"Ko{\L}odziej and the IEEE", r"Ko{\L}odziej and the {IEEE}"),
+    (r"The \LaTeX{} Companion for MIMO", r"The \LaTeX{} Companion for {MIMO}"),
+])
+def test_protect_acronyms_keeps_latex_commands(title, acronyms):
+    """The capitals of LaTeX commands, e.g., the accent `\\H`, are not
+    acronyms."""
+    assert protect_title(title, TITLE_ACRONYMS) == acronyms

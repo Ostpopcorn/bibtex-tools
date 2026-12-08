@@ -195,3 +195,17 @@ def remove_shorter_duplicate(entry1, entry2):
     """Resolver for `remove_duplicate_entries` that removes the entry with
     less fields."""
     return sorted((entry1, entry2), key=len)[0]
+
+
+def merge_entries(first, second, fields):
+    """Merge two duplicate entries field by field. `fields` maps each field to
+    keep, which can include the entry type `ENTRYTYPE`, to the entry that it
+    is taken from: 0 for `first` and 1 for `second`. Other fields are left
+    out. The merged entry has the key of `first`, and its entry type unless
+    `fields` takes the other one."""
+    sources = (first, second)
+    merged = {KEY_ID: first[KEY_ID], KEY_ENTRYTYPE: first[KEY_ENTRYTYPE]}
+    for _name, _which in fields.items():
+        if _name != KEY_ID and _name in sources[_which]:
+            merged[_name] = sources[_which][_name]
+    return merged

@@ -2,7 +2,7 @@
 e.g., `Advances in Neural Information Processing Systems (NeurIPS)`."""
 import re
 
-from ..const import KEY_BOOKTITLE, KEY_ENTRYTYPE
+from ..const import KEY_BOOKTITLE, KEY_DATE, KEY_ENTRYTYPE, KEY_MONTH
 
 KEY_EVENTTITLE = "eventtitle"
 #: The fields with the name of a conference
@@ -71,3 +71,25 @@ def sort_by_conference_abbr(entries):
         if _venue is not None:
             (with_abbr if _venue[1] else without_abbr).append((_idx,) + _venue)
     return with_abbr, without_abbr
+
+# A date with a month, e.g., `2020-07` or `2020-07-15`
+_RE_DATE_MONTH = re.compile(r"\s*\d{4}-\d{1,2}")
+
+def has_month(entry):
+    """Whether an entry has a month: a `month` field, or a `date` with a
+    month, e.g., `2020-07`."""
+    return bool(entry.get(KEY_MONTH, "").strip()
+                or _RE_DATE_MONTH.match(entry.get(KEY_DATE, "")))
+
+def sort_by_month(entries):
+    """Sort the conference papers and proceedings into those with a month and
+    those without, so that the months can be made consistent, as two lists
+    of (index of the entry, name of the conference or "")."""
+    with_month, without_month = [], []
+    for _idx, _entry in enumerate(entries):
+        if not is_conference(_entry):
+            continue
+        _venue = conference_venue(_entry)
+        _item = (_idx, _venue[0] if _venue else "")
+        (with_month if has_month(_entry) else without_month).append(_item)
+    return with_month, without_month

@@ -863,6 +863,41 @@ svg.icon-fill { fill: currentColor; stroke: none; }
 .dup-side.kept .dup-state { color: var(--add-bar); }
 .dup-side .l.only { background: var(--dup-bg); border-left-color: var(--dup-bar); }
 .dialog > .dup-note { padding: 10px 20px 0; color: var(--text); }
+/* Merging a pair field by field: the values that the merged entry keeps
+   are selected, and a value of both entries is shown once */
+.dialog:not(.merging) .merge-only, .dialog:not(.merging) .merge-view,
+.dialog.merging .pair-only, .dialog.merging .dup-grid, .dialog.merging .dup-note { display: none; }
+.merge-view { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 0 20px; }
+.merge-table {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px 8px;
+  max-height: 58vh;
+  overflow: auto;
+  font-size: 12.5px;
+}
+.merge-name { padding: 6px 4px 0 0; color: var(--muted); font: 12.5px var(--code-font); text-align: right; }
+.merge-cell {
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--muted);
+  font: 12.5px/1.45 var(--code-font);
+  text-align: left;
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.merge-cell .merge-value { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.merge-cell:hover { border-color: var(--accent); }
+.merge-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.merge-cell[aria-pressed="true"] { border-color: var(--add-bar); background: var(--add-bg); color: var(--text); text-decoration: none; }
+.merge-cell.both { grid-column: span 2; display: flex; gap: 6px; align-items: baseline; }
+.merge-cell.both::before { content: "both:"; flex: none; color: var(--muted); font-family: var(--ui-font); }
+.merge-empty { padding: 5px 8px; color: var(--faint); }
 .dialog-foot { display: flex; align-items: center; gap: 8px; padding: 14px 20px 18px; }
 .about-dialog { width: min(580px, calc(100vw - 32px)); }
 .about-body { display: flex; flex-direction: column; gap: 14px; padding: 6px 20px 22px; overflow: auto; }

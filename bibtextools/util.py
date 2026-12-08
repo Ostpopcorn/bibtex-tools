@@ -194,6 +194,13 @@ def _parse(bib_str, abbr, source, keep_undefined):
         parser.bib_database.strings = _KeepUndefined(
             parser.bib_database.strings)
     bib_database = bibtexparser.loads(bib_str, parser=parser)
+    # Without whitespace around the values, e.g., a line break before the
+    # closing brace, which bibtexparser only keeps sometimes, so that reading
+    # a written file again gives the same values
+    for _entry in bib_database.entries:
+        for _key, _value in _entry.items():
+            if isinstance(_value, str):
+                _entry[_key] = _value.strip()
     skipped = (Counter(get_entry_ids(bib_str))
                - Counter([x[KEY_ID] for x in bib_database.entries]))
     if skipped:
@@ -292,7 +299,7 @@ def getnames(names):
             else:
                 namesplit = namestring.split()
                 last = namesplit.pop()
-                firsts = [i.replace('.', '. ').strip() for i in namesplit]
+                firsts = [re.sub(r"\.(?=\w)", ". ", i) for i in namesplit]
         if last in ['jnr', 'jr', 'junior']:
             last = firsts.pop()
         for item in firsts:
