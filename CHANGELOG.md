@@ -131,6 +131,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   their duplicates, up to groups of `MAX_DUPLICATES` (5) copies.
 
 ### Changed
+- Python 3.11 or newer is required. Python 3.8 to 3.10 are no longer
+  supported.
 - Web app: the settings are in a sidebar on the left, which can be hidden to
   a bar. Every setting works on its own, instead of in groups that were
   switched on and off, e.g., ISO 4 journal names without the other steps of
