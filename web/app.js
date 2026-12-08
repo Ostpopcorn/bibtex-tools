@@ -456,7 +456,7 @@ function applySettingsToUI() {
   hint.innerHTML = ARXIV_STYLE_HINTS[s.arxiv.style];
   hint.hidden = !hint.innerHTML;
   $("#titles-hint").innerHTML = s.fields.titles === "keep" && s.fields.stripBraces
-    ? "Titles stay as they are in your files, without the braces that exporters add."
+    ? "Titles stay as they are in your files, without the extra braces."
     : TITLE_HINTS[s.fields.titles];
   $("#conf-abbr-hint").innerHTML = CONF_ABBR_HINTS[s.fields.conferenceAbbr];
   // New keys would break the citations of the .bbl file
@@ -2159,12 +2159,25 @@ function mergeCell(row, side) {
 }
 
 function renderMerge() {
-  $("#merge-table").innerHTML = merging.rows.map((row) => {
+  const keys = merging.rows.find((row) => row.name === "ID").values;
+  // Above each entry, a button that selects all of its fields
+  const head = '<span></span>' + keys.map((key, side) =>
+    `<button type="button" class="btn merge-all" data-all="${side}" ` +
+    `title="Select every field of ${escapeHtml(key)}, and leave out the fields that only the other entry has">` +
+    `<span>Select all of <code>${escapeHtml(key)}</code></span></button>`).join("");
+  $("#merge-table").innerHTML = head + merging.rows.map((row) => {
     const label = row.name === "ID" ? "key" : row.name === "ENTRYTYPE" ? "type" : row.name;
     const cells = row.same ? mergeCell(row, 0) : [0, 1].map((side) =>
       row.has[side] ? mergeCell(row, side) : '<span class="merge-empty">—</span>').join("");
     return `<span class="merge-name">${escapeHtml(label)}</span>${cells}`;
   }).join("");
+  updateMergeCells();
+}
+
+function selectAllOf(side) {
+  for (const row of merging.rows) {
+    merging.picks[row.name] = !row.has[side] ? null : row.same ? 0 : side;
+  }
   updateMergeCells();
 }
 
@@ -2176,6 +2189,8 @@ function updateMergeCells() {
 }
 
 $("#merge-table").addEventListener("click", (event) => {
+  const all = event.target.closest("[data-all]");
+  if (all) selectAllOf(Number(all.dataset.all));
   const cell = event.target.closest(".merge-cell");
   if (!cell) return;
   const row = merging.rows.find((r) => r.name === cell.dataset.field);

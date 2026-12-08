@@ -6,16 +6,16 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## Unreleased
 ### Added
-- Web app: _Remove the braces that exporters add_, under the titles, removes
-  the braces that only keep the case, e.g., `{{Deep} {Learning}}` becomes
-  `Deep Learning`, before the titles are protected as chosen. The braces of
-  LaTeX commands and math stay, e.g., `{\"a}`. In Python, use
-  `titles.strip_title_braces` or the option `strip_title_braces` of the
-  pipeline.
+- Web app: _Remove extra braces_, under the titles, removes the braces that
+  only keep the case, e.g., `{{Deep} {Learning}}` becomes `Deep Learning`,
+  before the titles are protected as chosen. The braces of LaTeX commands
+  and math stay, e.g., `{\"a}`. In Python, use `titles.strip_title_braces` or
+  the option `strip_title_braces` of the pipeline.
 - Web app: merge a pair of duplicate entries field by field. _Merge fields…_
   in the dialog of duplicates lists the fields of both entries. Each field
   takes the value of one entry or is left out, and a value that both entries
-  have is shown once. The entry with the chosen key is kept, and the other
+  have is shown once. _Select all_ above an entry takes all of its fields and
+  leaves out the others. The entry with the chosen key is kept, and the other
   one is removed. In Python, use `duplicates.merge_entries` or a
   `MergeDecision` of the pipeline.
 - Web app: a warning when some conference papers have a month and some do

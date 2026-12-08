@@ -30,8 +30,8 @@ all the work.  It was made by Ostpopcorn, and its code is in
   only the entries cited in your `.bbl` file, expand `@string` abbreviations,
   duplicate entries, cleaning of fields, titles, abbreviations of
   conferences, e.g., `(NeurIPS)`, ISO 4 journal names, unicode to LaTeX, arXiv
-  preprints, keys, and removing fields.  The braces that exporters add to
-  titles, e.g., `{{Deep} {Learning}}`, can be removed.  If some conference
+  preprints, keys, and removing fields.  Extra braces in titles, e.g.,
+  `{{Deep} {Learning}}`, can be removed.  If some conference
   papers have an abbreviation of their conference or a month and some do
   not, a warning lists both.  Choose whether the
   output is for biblatex or BibTeX: in BibTeX mode, the settings that BibTeX
