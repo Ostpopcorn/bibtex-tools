@@ -3,6 +3,7 @@ e.g., `{IEEE}` instead of "Ieee"."""
 import re
 
 from ..const import KEY_TITLE
+from ..util import Macro
 
 #: Keep the titles as they are
 TITLE_KEEP = "keep"
@@ -131,13 +132,15 @@ def strip_title_braces(title):
 
 def strip_title_braces_in_entry(entry):
     """Remove the braces that only protect the case of the title of an entry
-    with `strip_title_braces`."""
-    if KEY_TITLE in entry:
+    with `strip_title_braces`. A title that is an abbreviation (`Macro`) is
+    kept."""
+    if KEY_TITLE in entry and not isinstance(entry[KEY_TITLE], Macro):
         entry[KEY_TITLE] = strip_title_braces(entry[KEY_TITLE])
     return entry
 
 def protect_title_in_entry(entry, mode):
-    """Protect the title of an entry in a mode of `TITLE_MODES`."""
-    if KEY_TITLE in entry:
+    """Protect the title of an entry in a mode of `TITLE_MODES`. A title that
+    is an abbreviation (`Macro`) is kept."""
+    if KEY_TITLE in entry and not isinstance(entry[KEY_TITLE], Macro):
         entry[KEY_TITLE] = protect_title(entry[KEY_TITLE], mode)
     return entry

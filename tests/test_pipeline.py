@@ -256,6 +256,7 @@ def test_undefined_abbreviations_are_kept():
                for _level, _msg in result.messages)
     entry = next(k.entry for k in result.entries if k.entry["ID"] == "Cesar2013")
     assert entry["journal"] == "my_abbr"
+    assert "journal = my_abbr," in result.text
     # with the abbreviations, nothing is undefined
     result = pipeline.run_pipeline(sources, pipeline.PipelineOptions(
         abbr=load_abbr(ABBR)))

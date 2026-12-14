@@ -7,6 +7,7 @@ from pyiso4 import ltwa
 from pyiso4.ltwa import Abbreviate
 
 from ..const import KEY_BOOKTITLE, KEY_ENTRYTYPE, KEYS_JOURNAL
+from ..util import Macro
 from .arxiv import match_arxiv_venue
 
 
@@ -75,15 +76,17 @@ def abbreviate_name(name):
 
 def abbreviate_journalname(entry):
     """Return a copy of the entry with its journal, or the conference of
-    @inproceedings, abbreviated. arXiv as the journal is kept."""
+    @inproceedings, abbreviated. arXiv as the journal is kept, and so are
+    abbreviations (`Macro`), e.g., `IEEE_J_IT`."""
     entry = entry.copy()
     if entry[KEY_ENTRYTYPE] == "inproceedings":
         conf = entry.get(KEY_BOOKTITLE, False)
-        if conf:
+        if conf and not isinstance(conf, Macro):
             entry[KEY_BOOKTITLE] = abbreviate_name(conf)
     for _key in KEYS_JOURNAL:
         journal = entry.get(_key, False)
-        if not journal or match_arxiv_venue(journal):
+        if (not journal or isinstance(journal, Macro)
+                or match_arxiv_venue(journal)):
             continue
         entry[_key] = abbreviate_name(journal)
     return entry

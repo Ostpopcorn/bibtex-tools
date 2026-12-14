@@ -241,3 +241,35 @@ def test_run_arxiv_style():
     response = _run(request)
     assert "2101.00001" not in response["eprints"]
     assert "2009.09852" in response["eprints"]  # the published article
+
+_USES_ABBR = "@article{Key,\n  title = {T},\n  journal = IEEE_J_IT,\n  year = {2020},\n}\n"
+_ABBR = '@string{IEEE_J_IT = "IEEE Trans. Inf. Theory"}\n'
+_FULL = '@string{IEEE_J_IT = "IEEE Transactions on Information Theory"}\n'
+
+def test_run_abbreviations_from_another_file():
+    """The @string definitions of a bib file are used for all bib files."""
+    response = _run({"sources": [{"name": "refs.bib", "text": _USES_ABBR},
+                                 {"name": "IEEEabbr.bib", "text": _ABBR}],
+                     "options": {}})
+    assert "journal = {IEEE Trans. Inf. Theory}" in response["text"]
+    assert response["undefined_strings"] == []
+    assert [_source["strings"] for _source in response["sources"]] == [0, 1]
+    assert not response["messages"]
+
+def test_run_abbreviation_defined_twice():
+    """The last definition is used, with an error."""
+    response = _run({"sources": [{"name": "IEEEabbr.bib", "text": _ABBR},
+                                 {"name": "refs.bib", "text": _USES_ABBR},
+                                 {"name": "IEEEfull.bib", "text": _FULL}],
+                     "options": {}})
+    assert "{IEEE Transactions on Information Theory}" in response["text"]
+    assert any(_level == "error" and "IEEE_J_IT in IEEEabbr.bib and IEEEfull.bib" in _msg
+               for _level, _msg in response["messages"])
+
+def test_run_keeps_undefined_abbreviation():
+    """Without its definition, an abbreviation is written as it is, so that
+    it still works with the file of its definition in LaTeX."""
+    response = _run({"sources": [{"name": "refs.bib", "text": _USES_ABBR}],
+                     "options": {"iso4": True, "titles": "acronyms"}})
+    assert "journal = IEEE_J_IT," in response["text"]
+    assert response["undefined_strings"] == ["IEEE_J_IT"]

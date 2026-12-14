@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## Unreleased
 ### Added
+- Web app: Upload, Paste, drop, and Ctrl+V take bib files and the `.bbl` file
+  alike and tell them apart by their content, e.g., a `.bbl` file in the
+  Upload of the bib files. The `.bbl` file is shown under LaTeX files.
+- The `@string` definitions of all bib files are used for all of them, like
+  `\bibliography{IEEEabbr,refs}` in LaTeX, so a file of abbreviations, e.g.,
+  `IEEEabbr.bib`, is opened like any bib file. If a name is defined with
+  different values, the last definition is used, with an error. In the web
+  app, a file with only definitions shows their number, and the setting
+  _Expand `@string` abbreviations_ with its own file is gone. In Python, use
+  `util.read_strings`, which the pipeline uses.
 - Web app: _Remove extra braces_, under the titles, removes the braces that
   only keep the case, e.g., `{{Deep} {Learning}}` becomes `Deep Learning`,
   before the titles are protected as chosen. The braces of LaTeX commands
@@ -21,8 +31,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - Web app: a warning when some conference papers have a month and some do
   not, which lists both, like the one for the abbreviations of conferences.
   In Python, use `venues.has_month` and `venues.sort_by_month`.
-- Web app: the bib files, the `.bbl` file, and the abbreviations are at the
-  top of the panel on the left, which stands out from the settings below
+- Web app: the bib files and the `.bbl` file are at the top of the panel on
+  the left, which stands out from the settings below
   them, with Upload and Paste for each. Share settings is at the end of the
   settings, next to Reset all settings.
 - Web app: a switch in the top bar between the original, both side by side,
@@ -124,7 +134,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   it is the first setting of Fields: "Convert to biblatex fields", or
   "Convert to BibTeX fields" in BibTeX mode.
 - Add `util.read_bib_string`, which keeps an undefined abbreviation
-  (`@string`) as text instead of failing, and lists it.
+  (`@string`) instead of failing, and lists it. A value that is one is
+  written as it is, e.g., `journal = IEEE_J_IT`, so that it still works with
+  the file of its definition in LaTeX, and its name is text in a longer
+  value.
 - Add an `among` argument to `get_duplicate_index_pairs`, which only searches
   the pairs with one of the given entries, e.g., the cited ones, and
   `get_duplicate_index_pairs_of`, which also searches the duplicates of
@@ -199,7 +212,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   the same year, in a similar venue, and have similar pages if both have
   pages, so that the journal version of a conference paper is kept.
 - Web app: an undefined abbreviation (`@string`) no longer stops the preview.
-  Its name is kept as text and listed in a warning.
+  It is kept as it is, e.g., `journal = IEEE_J_IT`, and listed in a warning.
 - Replacing unicode characters (`clean`, `replace_unicode_in_entry`) converts
   only the non-ASCII characters, e.g., `é` to `{\'e}`, and a bare `&`, `%`,
   or `#` outside of math. Before, it removed all braces, e.g., of shielded

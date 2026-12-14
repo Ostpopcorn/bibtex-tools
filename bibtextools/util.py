@@ -66,12 +66,15 @@ def _find_closing_brace(bib_str, idx):
             return _match.end()
     return len(bib_str)
 
+def _comment_spans(bib_str):
+    return [(_match.start(), _find_closing_brace(bib_str, _match.end()))
+            for _match in _RE_COMMENT_HEAD.finditer(bib_str)]
+
 def get_entry_spans(bib_str):
     """Return the ID, start, and end index of all entries that start on a
     new line in a bib string. Unlike a full parser, this does not depend on
     the content of the entries being valid."""
-    comment_spans = [(_match.start(), _find_closing_brace(bib_str, _match.end()))
-                     for _match in _RE_COMMENT_HEAD.finditer(bib_str)]
+    comment_spans = _comment_spans(bib_str)
     heads = []
     for _match in _RE_ENTRY_HEAD.finditer(bib_str):
         if _match.group(1).lower() in ("comment", "preamble", "string"):
@@ -87,6 +90,44 @@ def get_entry_spans(bib_str):
         if _match.group("open") == "{":
             _end = min(_find_closing_brace(bib_str, _match.end("open")), _end)
         spans.append((_match.group("id"), _match.start(), _end))
+    return spans
+
+_RE_STRING_HEAD = re.compile(
+    r'^[ \t]*@[ \t]*string[ \t]*(?P<open>[{(])\s*(?P<name>[^\s=,{}()"#%]+)\s*=',
+    re.MULTILINE | re.IGNORECASE)
+
+def _find_closing_paren(bib_str, idx):
+    """Return the index after the parenthesis that closes `@string(` before
+    `idx`, outside of braces and quotes."""
+    depth = 0
+    in_quotes = False
+    for _idx in range(idx, len(bib_str)):
+        _char = bib_str[_idx]
+        if _char == "{":
+            depth += 1
+        elif _char == "}":
+            depth = max(depth-1, 0)
+        elif _char == '"' and depth == 0:
+            in_quotes = not in_quotes
+        elif _char == ")" and depth == 0 and not in_quotes:
+            return _idx + 1
+    return len(bib_str)
+
+def get_string_spans(bib_str):
+    """Return the name, start, and end index of all abbreviations
+    (`@string`) that start on a new line in a bib string, outside of
+    `@comment`."""
+    comment_spans = _comment_spans(bib_str)
+    spans = []
+    for _match in _RE_STRING_HEAD.finditer(bib_str):
+        if any(_start < _match.start() < _end
+               for _start, _end in comment_spans):
+            continue
+        if _match.group("open") == "{":
+            _end = _find_closing_brace(bib_str, _match.end("open"))
+        else:
+            _end = _find_closing_paren(bib_str, _match.end("open"))
+        spans.append((_match.group("name"), _match.start(), _end))
     return spans
 
 # Field names as the parser uses them, see `parse_bib_string`
@@ -171,8 +212,8 @@ def _read_abbr(abbr, encoding="utf-8"):
     return load_abbr(abbr, encoding=encoding)
 
 class _KeepUndefined(OrderedDict):
-    """Abbreviations (`@string`), where an undefined name is kept as text
-    and listed in `undefined`, instead of failing."""
+    """Abbreviations (`@string`), where an undefined name is kept between
+    markers and listed in `undefined`, instead of failing."""
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.undefined = []
@@ -180,7 +221,22 @@ class _KeepUndefined(OrderedDict):
     def __missing__(self, name):
         if name not in self.undefined:
             self.undefined.append(name)
-        return name
+        return _UNDEFINED_MARK.format(name)
+
+# An undefined abbreviation in a value, until it is a `Macro` or text
+_UNDEFINED_MARK = "{}"
+_RE_UNDEFINED_MARK = re.compile("([^]*)")
+# Bare names in values, i.e., abbreviations, with the case of the file
+_RE_BARE_NAME = re.compile(r'[=#]\s*([^\W\d][^\s,#{}()"=%]*)')
+
+def _keep_undefined(value, names):
+    """The value with its undefined abbreviations: a `Macro` if it is one,
+    which is written without braces, or their names as text."""
+    match = _RE_UNDEFINED_MARK.fullmatch(value)
+    if match:
+        return Macro(names.get(match.group(1), match.group(1)))
+    return _RE_UNDEFINED_MARK.sub(
+        lambda m: names.get(m.group(1), m.group(1)), value)
 
 def _parse(bib_str, abbr, source, keep_undefined):
     logger = logging.getLogger('load_bib_file')
@@ -194,13 +250,21 @@ def _parse(bib_str, abbr, source, keep_undefined):
         parser.bib_database.strings = _KeepUndefined(
             parser.bib_database.strings)
     bib_database = bibtexparser.loads(bib_str, parser=parser)
+    undefined = list(getattr(parser.bib_database.strings, "undefined", []))
+    names = {}
+    if undefined:
+        for _name in _RE_BARE_NAME.findall(bib_str):
+            names.setdefault(_name.lower(), _name)
     # Without whitespace around the values, e.g., a line break before the
     # closing brace, which bibtexparser only keeps sometimes, so that reading
     # a written file again gives the same values
     for _entry in bib_database.entries:
         for _key, _value in _entry.items():
             if isinstance(_value, str):
-                _entry[_key] = _value.strip()
+                _value = _value.strip()
+                if undefined and "" in _value:
+                    _value = _keep_undefined(_value, names)
+                _entry[_key] = _value
     skipped = (Counter(get_entry_ids(bib_str))
                - Counter([x[KEY_ID] for x in bib_database.entries]))
     if skipped:
@@ -209,7 +273,7 @@ def _parse(bib_str, abbr, source, keep_undefined):
                        "errors, e.g., a missing comma between fields: %s",
                        sum(skipped.values()), source,
                        ", ".join(skipped.elements()))
-    undefined = sorted(getattr(parser.bib_database.strings, "undefined", []))
+    undefined = sorted(names.get(_name, _name) for _name in undefined)
     return bib_database, list(skipped.elements()), undefined
 
 def parse_bib_string(bib_str, abbr=None, source="<string>",
@@ -225,11 +289,62 @@ def parse_bib_string(bib_str, abbr=None, source="<string>",
     return bib_database
 
 def read_bib_string(bib_str, abbr=None, source="<string>"):
-    """Parse the content of a bib file like `parse_bib_string`, but keep the
-    name of an undefined abbreviation (`@string`) as text instead of
-    failing. Returns the database, the IDs of the entries that could not be
-    read, and the sorted names of the undefined abbreviations."""
+    """Parse the content of a bib file like `parse_bib_string`, but keep an
+    undefined abbreviation (`@string`) instead of failing: a value that is
+    one is a `Macro` with its name, which is written without braces, and
+    its name is text in a longer value. Returns the database, the IDs of the
+    entries that could not be read, and the sorted names of the undefined
+    abbreviations."""
     return _parse(bib_str, abbr, source, True)
+
+def read_strings(sources, abbr=None):
+    """Read the abbreviations (`@string`) of the sources, a list of
+    `(name, text)` of bib files, as if they were one file: a definition can
+    use the ones before it, also from an earlier file, and the last
+    definition of a name is used for all files. The abbreviations `abbr`,
+    e.g., from `load_abbr`, come before all files.
+
+    Returns the definitions, the texts of the sources with their definitions
+    blanked out (so that the positions stay), the number of definitions of
+    each source, and the names that are defined with different values, each
+    with a list of `(index of the source or None for abbr, value)`."""
+    parser = BibTexParser(homogenize_fields=True, common_strings=True,
+                          ignore_nonstandard_types=False)
+    parser.expect_multiple_parse = True
+    strings = _KeepUndefined(parser.bib_database.strings)
+    parser.bib_database.strings = strings
+    definitions = OrderedDict()
+    names = {}
+    for _name, _value in (abbr or {}).items():
+        strings[_name.lower()] = _value
+        definitions.setdefault(_name.lower(), []).append((None, _value))
+    texts, counts = [], []
+    for _src_idx, (_source, _text) in enumerate(sources):
+        spans = get_string_spans(_text)
+        for _name, _start, _end in spans:
+            _key = _name.lower()
+            _before = strings.pop(_key, None)
+            parser.parse(_text[_start:_end])
+            if _key not in strings:
+                # Not readable, e.g., with a missing quote
+                if _before is not None:
+                    strings[_key] = _before
+                continue
+            _value = _RE_UNDEFINED_MARK.sub(lambda m: m.group(1),
+                                            strings[_key])
+            strings[_key] = _value
+            definitions.setdefault(_key, []).append((_src_idx, _value))
+            names.setdefault(_key, _name)
+        _blanked = list(_text)
+        for _name, _start, _end in spans:
+            _blanked[_start:_end] = re.sub(r"[^\n]", " ", _text[_start:_end])
+        texts.append("".join(_blanked))
+        counts.append(len(spans))
+    defined = OrderedDict((_key, strings[_key]) for _key in definitions)
+    conflicts = OrderedDict(
+        (names.get(_key, _key), _defs) for _key, _defs in definitions.items()
+        if len(set(_value for _idx, _value in _defs)) > 1)
+    return defined, texts, counts, conflicts
 
 def load_bib_file(bib_file, abbr=None, encoding="utf-8"):
     abbr = _read_abbr(abbr, encoding=encoding)
@@ -248,8 +363,15 @@ def _for_writer(entry):
     writes without braces."""
     if not any(isinstance(_value, Macro) for _value in entry.values()):
         return entry
-    return {_key: BibDataString(None, _value) if isinstance(_value, Macro)
+    return {_key: _bare(_value) if isinstance(_value, Macro)
             else _value for _key, _value in entry.items()}
+
+def _bare(name):
+    """A string of bibtexparser with the case of `name`, which it would
+    lower otherwise."""
+    string = BibDataString(None, name)
+    string.name = str(name)
+    return string
 
 def get_bib_writer(order_entries_by=(KEY_ID,)):
     writer = BibTexWriter()

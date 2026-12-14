@@ -41,7 +41,7 @@ from .core.titles import (TITLE_KEEP, protect_title_in_entry,
                           strip_title_braces_in_entry)
 from .core.venues import (CONF_ABBR_KEEP, CONF_ABBR_MODES, CONF_ABBR_REMOVE,
                           remove_conference_abbr)
-from .util import format_bib_entries, read_bib_string
+from .util import format_bib_entries, read_bib_string, read_strings
 
 #: The output is for biblatex (with biber) or for BibTeX
 OUTPUT_BIBLATEX = "biblatex"
@@ -222,8 +222,13 @@ class PipelineResult:
     #: `unresolved_pairs`.
     decided_pairs: list = field(default_factory=list)
     #: index of the source -> undefined abbreviations (`@string`), which are
-    #: kept as text
+    #: kept as they are
     undefined_strings: dict = field(default_factory=dict)
+    #: The number of abbreviations (`@string`) that each source defines
+    string_counts: list = field(default_factory=list)
+    #: Abbreviations that are defined with different values, see
+    #: `util.read_strings`; the last definition is used
+    string_conflicts: dict = field(default_factory=dict)
 
 
 def _count(number, word, words):
@@ -249,16 +254,19 @@ class Pipeline:
         self._pairs = None
 
     def load(self, sources, abbr=None):
-        """Read the sources, a list of `(name, text)` of bib files. Returns
-        the entries, their origins, the IDs of unreadable entries, and the
-        undefined abbreviations (`@string`), both by the index of the
-        source."""
+        """Read the sources, a list of `(name, text)` of bib files, with the
+        abbreviations (`@string`) of all of them, see `read_strings`. Returns
+        the entries, their origins, the IDs of unreadable entries and the
+        undefined abbreviations, both by the index of the source, the number
+        of abbreviations of each source, and the abbreviations that are
+        defined with different values."""
         key = (tuple(sources), abbr)
         if self._loaded is None or self._loaded_key != key:
+            strings, texts, counts, conflicts = read_strings(sources, abbr)
             entries, origins, unreadable, undefined = [], [], {}, {}
             for _src_idx, (_name, _text) in enumerate(sources):
                 bib_database, skipped, _undefined = read_bib_string(
-                    _text, abbr=abbr, source=_name)
+                    texts[_src_idx], abbr=strings, source=_name)
                 if skipped:
                     unreadable[_src_idx] = skipped
                 if _undefined:
@@ -267,7 +275,8 @@ class Pipeline:
                     entries.append(_entry)
                     origins.append((_src_idx, _idx))
             self._loaded_key = (tuple(sources), copy.copy(abbr))
-            self._loaded = (entries, origins, unreadable, undefined)
+            self._loaded = (entries, origins, unreadable, undefined, counts,
+                            conflicts)
         return self._loaded
 
     def find_duplicates(self, entries, origins, among=None):
@@ -290,8 +299,8 @@ class Pipeline:
     def run(self, sources, options):
         """Run all steps on the sources, a list of `(name, text)` of bib
         files, and return a `PipelineResult`."""
-        loaded, origins, unreadable, undefined = self.load(sources,
-                                                           options.abbr)
+        (loaded, origins, unreadable, undefined, string_counts,
+         string_conflicts) = self.load(sources, options.abbr)
         originals = dict(zip(origins, loaded))
         entries = copy.deepcopy(loaded)
         messages = []
@@ -302,13 +311,41 @@ class Pipeline:
                                  _count(len(_ids), "entry", "entries"),
                                  sources[_src_idx][0], ", ".join(_ids))))
         for _src_idx, _names in undefined.items():
+            _one = len(_names) == 1
             messages.append((logging.WARNING,
-                             "{} not defined in {}, so the names are kept as "
-                             "text: {}. Add the file with their @string "
-                             "definitions.".format(
+                             "{} not defined in {}, so {} kept as {}: {}. "
+                             "Add the bib file with {} @string {} to expand "
+                             "{}.".format(
                                  _count(len(_names), "abbreviation is",
                                         "abbreviations are"),
-                                 sources[_src_idx][0], ", ".join(_names))))
+                                 sources[_src_idx][0],
+                                 "it is" if _one else "they are",
+                                 "it is" if _one else "they are",
+                                 ", ".join(_names),
+                                 "its" if _one else "their",
+                                 "definition" if _one else "definitions",
+                                 "it" if _one else "them")))
+        if string_conflicts:
+            def _where(definitions):
+                names = []
+                for _src_idx, _value in definitions:
+                    _name = ("the abbreviations" if _src_idx is None
+                             else sources[_src_idx][0])
+                    if _name not in names:
+                        names.append(_name)
+                return " and ".join(names) if len(names) < 3 else (
+                    ", ".join(names[:-1]) + ", and " + names[-1])
+            messages.append((logging.ERROR,
+                             "{} defined more than once with different "
+                             "values, and the last definition is used: "
+                             "{}.".format(
+                                 _count(len(string_conflicts),
+                                        "abbreviation (@string) is",
+                                        "abbreviations (@string) are"),
+                                 "; ".join("{} in {}".format(_name,
+                                                             _where(_defs))
+                                           for _name, _defs
+                                           in string_conflicts.items()))))
 
         removed = {}
         missing = set()
@@ -471,7 +508,9 @@ class Pipeline:
                               renamed_ids=renamed, messages=messages,
                               cited_origins=cited_origins,
                               both_cited=both_cited, decided_pairs=decided,
-                              undefined_strings=undefined)
+                              undefined_strings=undefined,
+                              string_counts=string_counts,
+                              string_conflicts=string_conflicts)
 
 
 def _drop(entries, origins, removed):

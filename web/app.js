@@ -84,7 +84,6 @@ let defaults = {
 const DEFAULT_SETTINGS = {
   format: "biblatex",          // the output is for biblatex or BibTeX
   cited: { enabled: false },   // keep only the entries cited in the .bbl file
-  strings: { enabled: false }, // expand the @string abbreviations
   duplicates: { mode: "choose" },
   fields: { convert: false, clean: null, stripBraces: false, titles: "whole", conferenceAbbr: "keep", iso4: false, unicode: false },
   arxiv: { style: "keep", lookup: false },
@@ -112,7 +111,6 @@ const state = {
   sources: [],          // {name, text} of the bib files
   bbl: null,            // {name, text}
   bblBackend: null,     // "biblatex" or "bibtex" if the .bbl file is from one of them
-  abbr: null,           // {name, text}
   decisions: new Map(), // "origin|origin" of a duplicate pair -> origin to remove, or null to keep both
   arxiv: loadJson(ARXIV_KEY, {}), // eprint -> primary category
   arxivAllowed: loadJson(ARXIV_CONSENT_KEY, false), // the lookup on arXiv was allowed
@@ -214,7 +212,6 @@ function fromV2(stored) {
   return validSettings({
     format: "biblatex",
     cited: { enabled: old.filter.enabled },
-    strings: { enabled: old.clean.enabled },
     duplicates: { mode: old.duplicates.mode },
     fields: {
       convert: false,
@@ -366,7 +363,6 @@ function buildRequest() {
   return {
     sources: state.sources,
     bbl: s.cited.enabled && state.bbl ? state.bbl.text : null,
-    abbr: s.strings.enabled && state.abbr ? state.abbr.text : null,
     options: {
       clean_fields: cleanFields(s),
       strip_title_braces: s.fields.stripBraces,
@@ -761,12 +757,11 @@ resetDialog.addEventListener("click", (event) => {
   if (event.target === resetDialog || event.target.closest("[data-dialog-close]")) resetDialog.close();
 });
 // The defaults, like on the first visit with the files that are open: a
-// .bbl or abbreviation file is used, like when it was opened
+// .bbl file is used, like when it was opened
 $("#reset-confirm").addEventListener("click", () => {
   resetDialog.close();
   state.settings = structuredClone(DEFAULT_SETTINGS);
   state.settings.cited.enabled = Boolean(state.bbl);
-  state.settings.strings.enabled = Boolean(state.abbr);
   settingChanged();
   toast("The settings are back to their defaults.");
 });
@@ -793,18 +788,36 @@ function setSources(sources) {
   schedule(0);
 }
 
+// What a file or pasted text is by its content: "bbl" for the .bbl file of
+// a document, "bib" for a bib file, also one with only @string definitions,
+// or null. The name decides only if the content does not, e.g., when empty.
+function fileKind(text, name = "") {
+  const types = [...text.matchAll(/^\s*@\s*(\w+)\s*[{(]/gm)].map((match) => match[1].toLowerCase());
+  const bib = types.some((type) => !["comment", "preamble"].includes(type));
+  const bbl = /\\entry\s*\{|\\begin\s*\{thebibliography\}|\\bibitem\b/.test(text);
+  if (bib !== bbl) return bib ? "bib" : "bbl";
+  if (/\.bbl$/i.test(name)) return "bbl";
+  return bib || /\.bib$/i.test(name) ? "bib" : null;
+}
+
+// Open files of any kind: bib files are added, and a .bbl file replaces the
+// one before. Anything else is tried as a bib file.
 async function openFiles(files, { add = true } = {}) {
   const read = await readFiles(files);
-  const bbl = read.filter((f) => /\.bbl$/i.test(f.name));
-  const bib = read.filter((f) => !/\.bbl$/i.test(f.name));
-  if (bbl.length) setAuxFile("bbl", bbl[bbl.length - 1]);
+  const bbl = read.filter((f) => fileKind(f.text, f.name) === "bbl");
+  const bib = read.filter((f) => !bbl.includes(f));
+  if (bbl.length) {
+    const file = bbl[bbl.length - 1];
+    setBbl(file);
+    toast(`Added ${file.name}: only the cited entries are kept`);
+  }
   if (bib.length) setSources(add ? [...state.sources, ...bib] : bib);
 }
 
-function setAuxFile(kind, file) {
-  state[kind] = file;
-  if (kind === "bbl") state.bblBackend = file ? bblBackend(file.text) : null;
-  if (file) state.settings[kind === "bbl" ? "cited" : "strings"].enabled = true;
+function setBbl(file) {
+  state.bbl = file;
+  state.bblBackend = file ? bblBackend(file.text) : null;
+  if (file) state.settings.cited.enabled = true;
   saveSettings();
   applySettingsToUI();
   schedule(0);
@@ -819,13 +832,7 @@ $("#pick-bib").addEventListener("change", async (event) => {
   event.target.value = "";
 });
 $("#pick-bbl").addEventListener("change", async (event) => {
-  const [file] = await readFiles(event.target.files);
-  if (file) setAuxFile("bbl", file);
-  event.target.value = "";
-});
-$("#pick-abbr").addEventListener("change", async (event) => {
-  const [file] = await readFiles(event.target.files);
-  if (file) setAuxFile("abbr", file);
+  await openFiles(event.target.files);
   event.target.value = "";
 });
 
@@ -833,7 +840,7 @@ document.addEventListener("click", (event) => {
   const picker = event.target.closest("[data-pick]");
   if (picker) pick(picker.dataset.pick);
   const clear = event.target.closest("[data-clear]");
-  if (clear) setAuxFile(clear.dataset.clear, null);
+  if (clear) setBbl(null);
 });
 
 /* Paste */
@@ -842,35 +849,16 @@ const pasteDialog = $("#paste-dialog");
 const PASTE_KINDS = {
   bib: {
     title: "Paste BibTeX",
-    help: "Paste the content of a bib file, e.g., copied from Google Scholar or your reference manager.",
+    help: "Paste the content of a bib file, e.g., copied from Google Scholar or your reference manager, or of a .bbl file.",
     placeholder: "@article{key,\n  author = {…},\n  title = {…},\n}",
-    error: "This does not look like BibTeX: no entry like @article{…} found.",
   },
   bbl: {
     title: "Paste a .bbl file",
     help: "Paste the content of the .bbl file that LaTeX creates next to your document.",
     placeholder: "\\entry{key}{article}{}\n…\n\nor\n\n\\bibitem{key}\n…",
-    error: "This does not look like a .bbl file: no \\entry{…} or \\bibitem{…} found.",
-  },
-  abbr: {
-    title: "Paste abbreviations",
-    help: "Paste @string definitions, e.g., the content of IEEEabbr.bib.",
-    placeholder: '@string{IEEE_J_COM = "IEEE Trans. Commun."}',
-    error: "No abbreviations found: paste definitions like @string{name = \"…\"}.",
   },
 };
-let pasteKind = "bib";
-
-// What pasted text is: bib entries, abbreviations (@string only), or a .bbl file
-function pastedKinds(text) {
-  const types = [...text.matchAll(/@\s*(\w+)\s*[{(]/g)].map((match) => match[1].toLowerCase());
-  return {
-    bib: types.some((type) => !["string", "comment", "preamble"].includes(type)),
-    abbr: types.includes("string"),
-    bbl: /\\entry\s*\{|\\bibitem\b/.test(text),
-  };
-}
-
+const PASTE_ERROR = "This is neither BibTeX nor a .bbl file: no entry like @article{…}, \\entry{…}, or \\bibitem{…} found.";
 function pastedName() {
   const names = new Set(state.sources.map((source) => source.name));
   let name = "pasted.bib";
@@ -878,27 +866,23 @@ function pastedName() {
   return name;
 }
 
-// Add pasted text as a bib file, a .bbl file, or abbreviations. Returns
-// whether it was added.
-function addPasted(kind, text) {
-  if (!pastedKinds(text)[kind]) return false;
+// Add pasted text as a bib file or as the .bbl file, by its content.
+// Returns whether it was added.
+function addPasted(text) {
+  const kind = fileKind(text);
   if (kind === "bib") {
     const name = pastedName();
     setSources([...state.sources, { name, text }]);
     toast(`Added the pasted text as ${name}`);
   } else if (kind === "bbl") {
-    setAuxFile("bbl", { name: "pasted.bbl", text });
-    toast("Added the pasted .bbl file: only cited entries are kept");
-  } else {
-    setAuxFile("abbr", { name: "pasted abbreviations", text });
-    toast("Added the pasted abbreviations, which are expanded now");
+    setBbl({ name: "pasted.bbl", text });
+    toast("Added the pasted .bbl file: only the cited entries are kept");
   }
-  return true;
+  return Boolean(kind);
 }
 
 function openPasteDialog(kind = "bib") {
-  const config = PASTE_KINDS[kind];
-  pasteKind = kind;
+  const config = PASTE_KINDS[kind] || PASTE_KINDS.bib;
   $("#paste-title").textContent = config.title;
   $("#paste-help").textContent = config.help;
   $("#paste-text").placeholder = config.placeholder;
@@ -909,8 +893,8 @@ function openPasteDialog(kind = "bib") {
 }
 
 function addFromDialog() {
-  if (addPasted(pasteKind, $("#paste-text").value)) pasteDialog.close();
-  else $("#paste-error").textContent = PASTE_KINDS[pasteKind].error;
+  if (addPasted($("#paste-text").value)) pasteDialog.close();
+  else $("#paste-error").textContent = PASTE_ERROR;
 }
 
 $("#paste-add").addEventListener("click", addFromDialog);
@@ -938,10 +922,7 @@ document.addEventListener("paste", async (event) => {
   const text = data.getData("text/plain");
   if (!text.trim()) return;
   event.preventDefault();
-  const kinds = pastedKinds(text);
-  const kind = ["bib", "abbr", "bbl"].find((k) => kinds[k]);
-  if (kind) addPasted(kind, text);
-  else toast("The pasted text is not BibTeX, abbreviations (@string), or a .bbl file");
+  if (!addPasted(text)) toast("The pasted text is neither BibTeX nor a .bbl file");
 });
 
 if (/Mac|iPhone|iPad/.test(navigator.platform)) {
@@ -958,11 +939,14 @@ function renderFiles() {
   $("#files").replaceChildren(...state.sources.map((source, idx) => {
     const row = Object.assign(document.createElement("div"), { className: "file-field" });
     row.innerHTML = FILE_ICON;
-    const count = state.response?.sources[idx]?.entries.length;
+    const out = state.response?.sources[idx];
+    const count = !out ? "" : out.entries.length || !out.strings
+      ? plural(out.entries.length, "entry", "entries")
+      : plural(out.strings, "abbreviation", "abbreviations");
     row.append(
       Object.assign(document.createElement("span"), { className: "file-name", textContent: source.name, title: source.name }),
       Object.assign(document.createElement("span"), {
-        className: "file-count", textContent: count === undefined ? "" : plural(count, "entry", "entries"),
+        className: "file-count", textContent: count,
       }),
       Object.assign(document.createElement("button"), {
         className: "btn ghost tiny icon-btn", textContent: "×", title: `Close ${source.name}`,
@@ -986,12 +970,9 @@ function keyChips(list, keys) {
 }
 
 function renderFilesInfo() {
-  for (const kind of ["bbl", "abbr"]) {
-    const file = state[kind];
-    $(`#${kind}-actions`).hidden = Boolean(file);
-    $(`#${kind}-field`).hidden = !file;
-    $(`#${kind}-name`).textContent = file ? file.name : "";
-  }
+  $("#bbl-actions").hidden = Boolean(state.bbl);
+  $("#bbl-field").hidden = !state.bbl;
+  $("#bbl-name").textContent = state.bbl ? state.bbl.name : "";
   const r = state.response;
 
   // The .bbl file: how many entries are cited, and which are not found
@@ -1018,21 +999,15 @@ function renderFilesInfo() {
   info.hidden = !info.textContent;
   keyChips($("#bbl-missing"), missing);
 
-  // Abbreviations (@string) that are used in the bib files but not defined,
-  // which are kept as text
-  const abbrInfo = $("#abbr-info");
+  // Abbreviations (@string) that are used in the bib files but not defined
+  // in any of them, which are kept as they are
   const undefinedNames = (r && r.undefined_strings) || [];
-  const expanding = state.settings.strings.enabled && state.abbr;
-  abbrInfo.classList.toggle("warn", Boolean(expanding && undefinedNames.length));
-  if (undefinedNames.length) {
-    abbrInfo.innerHTML = expanding
-      ? `<strong>${undefinedNames.length}</strong> not defined in ${escapeHtml(state.abbr.name)}, kept as text:`
-      : `<strong>${undefinedNames.length}</strong> in your files, kept as text${state.abbr ? "" : " until you add their definitions"}:`;
-  } else {
-    abbrInfo.textContent = state.abbr && !state.settings.strings.enabled ? "Turned off." : "";
-  }
-  abbrInfo.hidden = !abbrInfo.textContent;
-  keyChips($("#abbr-undefined"), undefinedNames);
+  const stringsInfo = $("#strings-info");
+  stringsInfo.innerHTML = !undefinedNames.length ? ""
+    : `<strong>${plural(undefinedNames.length, "abbreviation")}</strong> without a definition, kept as ${undefinedNames.length === 1 ? "it is" : "they are"}. ` +
+      "Add the bib file with the <code>@string</code> definitions, e.g., <code>IEEEabbr.bib</code>, to expand them:";
+  stringsInfo.hidden = !undefinedNames.length;
+  keyChips($("#strings-undefined"), undefinedNames);
 }
 
 /* Drag and drop */
@@ -2368,7 +2343,6 @@ const LINK_SETTINGS = {
   format: "format",
   convert: "fields.convert",
   cited: "cited.enabled",
-  strings: "strings.enabled",
   duplicates: "duplicates.mode",
   cleanup: "fields.clean",
   unbrace: "fields.stripBraces",

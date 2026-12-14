@@ -89,10 +89,12 @@
             <div class="sec-head"><h3 id="sec-files">Bib files</h3><span class="sum" id="files-sum"></span></div>
             <div class="file-list" id="files" aria-label="Opened bib files"></div>
             <div class="file-row wide">
-              <button class="btn small primary" data-pick="bib" title="Upload .bib files. Several files are combined."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/></svg>Upload</button>
-              <button class="btn small" data-paste title="Paste BibTeX, e.g., copied from Google Scholar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/></svg>Paste</button>
+              <button class="btn small primary" data-pick="bib" title="Upload .bib files, which are combined, or the .bbl file of your document"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/></svg>Upload</button>
+              <button class="btn small" data-paste title="Paste BibTeX, e.g., copied from Google Scholar, or a .bbl file"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/></svg>Paste</button>
             </div>
             <p class="hint">or drop them anywhere, or press <kbd class="paste-key">Ctrl+V</kbd></p>
+            <p class="hint" id="strings-info" hidden></p>
+            <div class="key-list" id="strings-undefined" aria-label="Abbreviations that are not defined" hidden></div>
           </section>
 
           <section class="sec" aria-labelledby="sec-latex">
@@ -109,20 +111,6 @@
               </div>
               <p class="hint" id="bbl-info"></p>
               <div class="key-list" id="bbl-missing" aria-label="Cited keys that are not in your files" hidden></div>
-            </div>
-            <label class="check"><input type="checkbox" data-setting="strings.enabled"><span>Expand <code>@string</code> abbreviations</span></label>
-            <div class="indent">
-              <div class="file-row" id="abbr-actions">
-                <button class="btn small" data-pick="abbr" title="Upload a bib file with @string abbreviations, e.g., IEEEabbr.bib"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/></svg>Upload</button>
-                <button class="btn small" data-paste="abbr" title="Paste @string abbreviations"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/></svg>Paste</button>
-                <span class="hint" title="A bib file with @string definitions">e.g., <code>IEEEabbr.bib</code></span>
-              </div>
-              <div class="file-field" id="abbr-field" hidden>
-                <span class="file-name" id="abbr-name"></span>
-                <button class="btn ghost tiny icon-btn" data-clear="abbr" aria-label="Remove the abbreviations">×</button>
-              </div>
-              <p class="hint" id="abbr-info" hidden></p>
-              <div class="key-list" id="abbr-undefined" aria-label="Abbreviations that are not defined" hidden></div>
             </div>
           </section>
         </div>
@@ -513,9 +501,8 @@
     </footer>
   </dialog>
 
-  <input type="file" id="pick-bib" accept=".bib,text/x-bibtex" multiple hidden>
-  <input type="file" id="pick-bbl" accept=".bbl" hidden>
-  <input type="file" id="pick-abbr" accept=".bib" hidden>
+  <input type="file" id="pick-bib" accept=".bib,.bbl,text/x-bibtex" multiple hidden>
+  <input type="file" id="pick-bbl" accept=".bbl,.bib" hidden>
   <div class="toast" id="toast" role="status"></div>
 </body>
 </html>

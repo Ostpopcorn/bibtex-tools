@@ -220,7 +220,9 @@ def _run(request):
         if KEY_EPRINT in _entry and KEY_CATEGORY not in _entry:
             eprints.add(normalize_eprint(_entry[KEY_EPRINT]))
     sources_out = [{"name": _name,
-                    "entries": _source_entries(_idx, _text, result.originals)}
+                    "entries": _source_entries(_idx, _text, result.originals),
+                    # The number of its abbreviations (@string)
+                    "strings": result.string_counts[_idx]}
                    for _idx, (_name, _text) in enumerate(sources)]
     located = {_entry["origin"]: _entry for _source in sources_out
                for _entry in _source["entries"] if _entry["origin"]}
@@ -269,6 +271,8 @@ def _run(request):
             for _name in _names)),
         "conference_abbrs": _conference_groups(result.entries),
         "conference_months": _month_groups(result.entries),
+        # Errors first, then warnings, then the rest
         "messages": [[{10: "debug", 20: "info", 30: "warning"}.get(_level, "error"),
-                      _msg] for _level, _msg in result.messages],
+                      _msg] for _level, _msg in sorted(
+                          result.messages, key=lambda m: -m[0])],
     }

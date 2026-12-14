@@ -96,3 +96,55 @@ def test_getnames(name, expected):
     assert getnames([name]) == [expected]
     # cleaning the clean name again changes nothing
     assert getnames([expected]) == [expected]
+
+
+STRINGS_A = """@STRING{IEEE_J_IT = "IEEE Trans. Inf. Theory"}
+@string(IEEE_J_COM = {IEEE Trans. } # "Commun.")
+% @string{commented = "no"}
+@comment{ @string{in_comment = "no"} }
+@string{twice = "first"}
+"""
+STRINGS_B = """@string{Twice = "second"}
+@string{uses = IEEE_J_IT # " (old)"}
+@article{Key, journal = IEEE_J_IT, title = {T}}
+"""
+
+def test_get_string_spans():
+    from bibtextools.util import get_string_spans
+    spans = get_string_spans(STRINGS_A)
+    assert [_name for _name, _start, _end in spans] == ["IEEE_J_IT", "IEEE_J_COM", "twice"]
+    for _name, _start, _end in spans:
+        assert STRINGS_A[_start:_end].lower().startswith("@string")
+        assert STRINGS_A[_end-1] in "})"
+
+def test_read_strings_of_all_files():
+    from bibtextools.util import read_strings
+    defined, texts, counts, conflicts = read_strings(
+        [("a.bib", STRINGS_A), ("b.bib", STRINGS_B)])
+    assert defined["ieee_j_com"] == "IEEE Trans. Commun."
+    # a definition uses one of an earlier file, and the last one is used
+    assert defined["uses"] == "IEEE Trans. Inf. Theory (old)"
+    assert defined["twice"] == "second"
+    assert "commented" not in defined and "in_comment" not in defined
+    assert counts == [3, 2]
+    assert dict(conflicts) == {"twice": [(0, "first"), (1, "second")]}
+    # the definitions are blanked out, so that the positions stay
+    assert [len(_text) for _text in texts] == [len(STRINGS_A), len(STRINGS_B)]
+    assert "@string" not in texts[1].lower() and "@article{Key" in texts[1]
+    # the same value twice is not a conflict
+    assert not read_strings([("a.bib", STRINGS_A), ("c.bib", STRINGS_A)])[3].get("IEEE_J_IT")
+
+def test_undefined_abbreviation_is_written_as_it_is():
+    from bibtextools.util import Macro, format_bib_entries, read_bib_string
+    bib_str = ('@article{Key, journal = IEEE_J_IT, publisher = My_Pub,\n'
+               '  note = "Seen in " # My_Pub}\n')
+    bib_database, skipped, undefined = read_bib_string(bib_str)
+    entry = bib_database.entries[0]
+    assert undefined == ["IEEE_J_IT", "My_Pub"]
+    assert isinstance(entry["journal"], Macro) and entry["journal"] == "IEEE_J_IT"
+    # in a longer value, the name is text
+    assert entry["note"] == "Seen in My_Pub" and not isinstance(entry["note"], Macro)
+    text = format_bib_entries([entry])
+    assert "journal = IEEE_J_IT," in text and "publisher = My_Pub," in text
+    # reading the written file again gives the same
+    assert format_bib_entries(read_bib_string(text)[0].entries) == text
